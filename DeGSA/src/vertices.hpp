@@ -125,6 +125,8 @@ class Vertex {
 
         int getLine() { return m_line; };
 
+        const auto& getBodyFacts() const { return m_facts; }
+
         Vertex* getParent() const { return m_parent; };
 
         const std::map<std::string, Identifier*>& getDeclaredInsideIdsMap() { return m_declaredInsideIdsMap; };

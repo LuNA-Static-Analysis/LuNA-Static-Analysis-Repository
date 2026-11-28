@@ -243,6 +243,8 @@ public:
     void collectIndexedDFs();
     // Compare resolved objects returned by getIndexedDFs(), including across declarations.
     static ExpressionEquality compareIndexedDFs(const IndexedDFName& left, const IndexedDFName& right);
+    static ExpressionEquality compareIndexedDFs(const IndexedDFName& left, const IndexedDFName& right,
+                                                const Vertex* leftSite, const Vertex* rightSite);
     void printIndexedDFs(std::ostream& output) const;
     const auto& getIndexedDFs() const { return indexedDFs; }
 

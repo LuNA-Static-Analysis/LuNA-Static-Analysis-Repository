@@ -7,6 +7,9 @@ namespace {
 class IndexComparison {
     z3::context ctx;
     z3::solver solver{ctx};
+    bool rightOccurrence = false;
+    bool separateGlobals = false;
+
     using Term = std::optional<z3::expr>;
 
     z3::check_result check(const z3::expr& assumption) {
@@ -35,18 +38,21 @@ class IndexComparison {
             return value(ref->getAsIdentifier(), suffix);
         }
         auto symbol = std::format("id_{}_{}", static_cast<const void*>(id), suffix.size());
+        // Different access sites can execute in different iterations. Scalars and
+        // maps declared outside loops still denote the same single-assignment DF.
+        if (rightOccurrence) {
+            bool separate = separateGlobals;
+            for (auto v = id->getVertex(); v && !separate; v = v->getParent())
+                separate = v->getVertexType() == forVF || v->getVertexType() == whileVF;
+            if (separate) symbol += "_right";
+        }
         if (!suffix.empty()) {
             z3::sort_vector domain(ctx);
             for (unsigned i = 0; i < suffix.size(); ++i) domain.push_back(ctx.int_sort());
             return ctx.function(symbol.c_str(), domain, ctx.int_sort())(suffix);
         }
         if (id->getValueType() == realType || id->getValueType() == stringType) return {};
-        auto term = ctx.int_const(symbol.c_str());
-        if (auto iterator = dynamic_cast<ForIteratorName*>(id)) {
-            if (auto lower = translate(iterator->getLeftBorder())) solver.add(term >= *lower);
-            if (auto upper = translate(iterator->getRightBorder())) solver.add(term <= *upper);
-        }
-        return term;
+        return ctx.int_const(symbol.c_str());
     }
 
     Term translate(Expression* expression) {
@@ -88,14 +94,46 @@ class IndexComparison {
         }
     }
 
+    void assumeEnclosingFacts(const Vertex* site) {
+        // The parent's body facts already include all enclosing operators.
+        // A condition or loop border is evaluated before entering its own body.
+        if (!site || !site->getParent()) return;
+        for (auto fact : site->getParent()->getBodyFacts()) {
+            auto left = translate(fact->_left);
+            auto right = translate(fact->_right);
+            if (!left || !right) continue;
+            switch (fact->_type) {
+                case nonEqualNode: solver.add(*left != *right); break;
+                case greaterNode: solver.add(*left > *right); break;
+                case greaterOrEqualNode: solver.add(*left >= *right); break;
+                case lesserOrEqualNode: solver.add(*left <= *right); break;
+                default: break;
+            }
+        }
+    }
+
 public:
     ExpressionEquality compare(const std::vector<Expression*>& left,
-                               const std::vector<Expression*>& right) {
+                               const std::vector<Expression*>& right,
+                               const Vertex* leftSite, const Vertex* rightSite) {
         solver.set("timeout", 1000u);
+        assumeEnclosingFacts(leftSite);
+        solver.push();
+        rightOccurrence = leftSite != rightSite;
+        assumeEnclosingFacts(rightSite);
+        // In mutually exclusive scopes, compare the possible addresses in each
+        // scope separately. Contradictory premises cannot prove equality.
+        if (rightOccurrence && solver.check() == z3::unsat) {
+            solver.pop();
+            separateGlobals = true;
+            assumeEnclosingFacts(rightSite);
+        }
         auto same = ctx.bool_val(true);
         bool complete = true;
         for (size_t i = 0; i < left.size(); ++i) {
+            rightOccurrence = false;
             auto a = translate(left[i]);
+            rightOccurrence = leftSite != rightSite;
             auto b = translate(right[i]);
             if (a && b) same = same && (*a == *b);
             else complete = false;
@@ -109,11 +147,34 @@ public:
 }
 
 inline ExpressionEquality BaseDFName::compareIndexedDFs(const IndexedDFName& left,
-                                                         const IndexedDFName& right) {
+                                                         const IndexedDFName& right,
+                                                         const Vertex* leftSite, const Vertex* rightSite) {
     auto base = dynamic_cast<BaseDFName*>(left._base);
     auto other = dynamic_cast<BaseDFName*>(right._base);
     if (!base || !other) return maybeEqual;
     if (base != other || left._expressionsVector.size() != right._expressionsVector.size()) return notEqual;
-    if (left._expressionsVector.empty() || &left == &right) return definitelyEqual;
-    return IndexComparison().compare(left._expressionsVector, right._expressionsVector);
+    if (left._expressionsVector.empty() || (&left == &right && leftSite == rightSite)) return definitelyEqual;
+    return IndexComparison().compare(left._expressionsVector, right._expressionsVector, leftSite, rightSite);
+}
+
+inline ExpressionEquality BaseDFName::compareIndexedDFs(const IndexedDFName& left,
+                                                         const IndexedDFName& right) {
+    // A forwarded access can participate at several vertices. A definite answer
+    // for the objects must hold for every pair of their recorded locations.
+    auto locations = [](const IndexedDFName& df) {
+        std::set<const Vertex*> result;
+        for (const auto& site : df.accesses.sites) result.insert(site.vertex);
+        if (result.empty()) result.insert(nullptr);
+        return result;
+    };
+    auto rightSites = locations(right);
+    std::optional<ExpressionEquality> result;
+    for (auto l : locations(left)) {
+        for (auto r : rightSites) {
+            auto equality = compareIndexedDFs(left, right, l, r);
+            if (equality == maybeEqual || (result && *result != equality)) return maybeEqual;
+            result = equality;
+        }
+    }
+    return *result;
 }

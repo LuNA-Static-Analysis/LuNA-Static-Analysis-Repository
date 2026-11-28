@@ -158,12 +158,13 @@ public:
                 if (writes.kind == use) continue;
                 for (const auto& [usedDF, reads] : objects) {
                     if (reads.kind == def) continue;
-                    const auto equality = BaseDFName::compareIndexedDFs(*definedDF, *usedDF);
-                    if (equality == notEqual) continue;
                     for (const auto& writer : writes.sites) {
                         if (writer.kind == use) continue;
                         for (const auto& reader : reads.sites) {
-                            if (reader.kind != def) {
+                            if (reader.kind == def) continue;
+                            const auto equality = BaseDFName::compareIndexedDFs(*definedDF, *usedDF,
+                                                                                writer.vertex, reader.vertex);
+                            if (equality != notEqual) {
                                 writer.vertex->bindTo(reader.vertex, reader.position, writer.position,
                                                       definedDF, usedDF, equality);
                             }

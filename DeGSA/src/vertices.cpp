@@ -264,7 +264,7 @@ bool ForVertex::initializeVertex() {
     if (_rightBorder != nullptr)
         _rightBorder->markAsUse(this, 2, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
 
-    Expression* iteratorExpression = new Expression(_iterator, intNode, this);
+    Expression* iteratorExpression = new Expression(_iterator, identifierNode, this);
     m_facts.insert(new GLeNFact(greaterOrEqualNode, iteratorExpression, _leftBorder));
     m_facts.insert(new GLeNFact(lesserOrEqualNode, iteratorExpression, _rightBorder));
 
@@ -316,8 +316,8 @@ bool WhileVertex::initializeVertex() {
     else 
         JsonReporter::createSYN1(whileOutNameExpr->getASTExpr()->to_string(), this, nullptr);//todo nullptr
 
-    Expression* iteratorExpression = new Expression(_iterator, intNode, this);
-    m_facts.insert(new GLeNFact(greaterOrEqualNode, iteratorExpression, _startExpr));
+    Expression* iteratorExpression = new Expression(_iterator, identifierNode, this);
+    m_facts.insert(new GLeNFact(greaterNode, iteratorExpression, _startExpr));
     m_facts.insert(new GLeNFact(nonEqualNode, _conditionExpr, new Expression("0", intNode, this)));
 
     enterBlock();
