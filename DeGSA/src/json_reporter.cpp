@@ -621,14 +621,12 @@ static void createSEM3_1(BaseDFName* baseName, Vertex* use){
     createReport("SEM3.1", createJson({{"used", used}, {"initialized", createArray({})}}));
 }
 
-static void createSEM3_2(
-    std::vector<Vertex*> loop
-){
-    std::map<std::string, std::string> map = {};
-    for (int i = 0; i < loop.size(); i++) {
-        map.insert( { "vertex" + std::to_string(i + 1), createCallStackEntry(loop[i]->getFileName(), std::to_string(loop[i]->getLine()), loop[i]->getName()) } );
+static void createSEM3_2(const std::vector<Vertex*>& cycle) {
+    std::vector<std::string> callstacks;
+    for (auto vertex : cycle) {
+        callstacks.push_back(createCallstackFromVertex(vertex));
     }
-    createReport("SEM3.2", createJson(map));
+    createReport("SEM3.2", createJson({{"cycle", createArray(callstacks)}}));
 }
 
 static void createSEM4(BaseDFName* baseName, int indexCount) {

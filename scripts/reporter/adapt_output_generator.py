@@ -394,9 +394,11 @@ def report_error(
             )
         
         case 'SEM3.2':
-            output_file.write(
-                (templates_map[error_code] + '\n')
-            )
+            output_file.write(templates_map[error_code] + '\n')
+            cycle = error['details'].get('cycle', [])
+            for step, callstack in enumerate(cycle, start=1):
+                output_file.write(f'Cycle vertex {step} of {len(cycle)}\n')
+                output_file.write(get_call_stack(callstack, text_info))
 
         case 'SEM3.3':
             output_file.write(
