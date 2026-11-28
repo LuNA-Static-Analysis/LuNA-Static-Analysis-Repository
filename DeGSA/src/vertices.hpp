@@ -20,7 +20,9 @@ class Vertex {
 
     private:
 
-        Identifier* _identifier;
+        IndexedDFName* _definedDF;
+        IndexedDFName* _usedDF;
+        ExpressionEquality _equality;
         Vertex* _pointerTo;
         int _pointerToIndex;
         Vertex* _pointerFrom;
@@ -28,10 +30,14 @@ class Vertex {
 
     public:
 
-        Binding(Vertex* pointerTo, int pointerToIndex, Vertex* pointerFrom, int pointerFromIndex, Identifier* identifier) 
-            : _pointerTo(pointerTo), _pointerFrom(pointerFrom), _identifier(identifier), _pointerToIndex(pointerToIndex), _pointerFromIndex(pointerFromIndex) {};
+        Binding(Vertex* to, int toIndex, Vertex* from, int fromIndex,
+                IndexedDFName* definedDF, IndexedDFName* usedDF, ExpressionEquality equality)
+            : _definedDF(definedDF), _usedDF(usedDF), _equality(equality),
+              _pointerTo(to), _pointerToIndex(toIndex), _pointerFrom(from), _pointerFromIndex(fromIndex) {}
 
-        Identifier* getId() { return _identifier; };
+        IndexedDFName* getDefinedDF() const { return _definedDF; }
+        IndexedDFName* getUsedDF() const { return _usedDF; }
+        ExpressionEquality getEquality() const { return _equality; }
 
         Vertex* getPointerTo() { return _pointerTo; };
 
@@ -57,7 +63,6 @@ class Vertex {
         */
         int getPointerFromIndex() { return _pointerFromIndex; };
 
-        bool operator<(const Binding b) const;//todo redo this
     };
 
     protected:
@@ -128,7 +133,8 @@ class Vertex {
 
         const std::map<std::string, Identifier*>& getDeclaredBothIdsMap() { return m_declaredBothIdsMap; };
 
-        void bindTo(Vertex* pointerTo, int pointerToIndex, int pointerFromIndex, Identifier* identifier);
+        void bindTo(Vertex* pointerTo, int pointerToIndex, int pointerFromIndex,
+                    IndexedDFName* definedDF, IndexedDFName* usedDF, ExpressionEquality equality);
 
         virtual void printInfo(std::ostream* outputTarget) = 0;
 

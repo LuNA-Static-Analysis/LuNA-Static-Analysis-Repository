@@ -7,7 +7,10 @@
 #include "../../parser/ast.hpp"
 #include "expr.hpp"
 
+#include <memory>
+
 class BaseDFName;
+class IndexedDFName;
 
 class Identifier {
 
@@ -81,10 +84,10 @@ public:
     virtual int getLine() const;
 
     // recursively gets to the base name and marks it as used with the calculated size (indices count) and on the specified position in vertex
-    virtual void markAsUse(Vertex* currentVertex, int position, int size) = 0;
+    virtual void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {}) = 0;
 
     // recursively gets to the base name and marks it as defined with the calculated size (indices count) and on the specified position in vertex
-    virtual void markAsDef(Vertex* currentVertex, int position, int size) = 0;
+    virtual void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {}) = 0;
 
     virtual bool isIndexable() = 0;
 
@@ -107,6 +110,16 @@ protected:
 
 // this class' objects are created at DF declaration line (not as args of a sub!)
 // objects save information about every indexed and simple DF, i.e. their sizes and use/defs
+struct IndexedDFAccess {
+    UseDef kind;
+    struct Site {
+        Vertex* vertex;
+        int position;
+        UseDef kind;
+    };
+    std::vector<Site> sites;
+};
+
 class BaseDFName: public Identifier, public DataIdentifier {
 
 private:
@@ -206,16 +219,25 @@ private:
     };
 
     BaseDFNameData _data{};
+    std::vector<IndexedDFName*> candidates;
+    std::map<IndexedDFName*, IndexedDFAccess> indexedDFs;
+    friend class IndexedDFName;
 
     int _line;
 
 public:
 
+    void collectIndexedDFs();
+    // Compare resolved objects returned by getIndexedDFs(), including across declarations.
+    static ExpressionEquality compareIndexedDFs(const IndexedDFName& left, const IndexedDFName& right);
+    void printIndexedDFs(std::ostream& output) const;
+    const auto& getIndexedDFs() const { return indexedDFs; }
+
     int getLine() { return _line; }
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     // obviously BaseDFName is always indexable
     bool isIndexable() { return true; };
@@ -237,6 +259,11 @@ private:
 
     // pointer to the base name
     Identifier* _base;
+    std::unique_ptr<IndexedDFName> resolvedAccess;
+    IndexedDFAccess accesses{use, {}};
+    void recordSite(AccessSite site, UseDef kind);
+    IndexedDFName* resolveAccess();
+    friend class BaseDFName;
 
     // this array shows, at what positions (inside "[]") are what expressions (in "ast.hpp" terms)
     // in this indexed DF (starting from 0)
@@ -249,9 +276,9 @@ public:
 
     std::vector<Expression*> getExpressionsVector() { return _expressionsVector; };
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     /* all indexed DFs are checked at construction, so already constucted
     ones are definetely indexable*/
@@ -281,9 +308,9 @@ public:
 
     Expression* getRightBorder();
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     bool isIndexable() { return false; };
 
@@ -310,9 +337,9 @@ public:
 
     Expression* getStartExpr();
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     bool isIndexable() { return false; };
 
@@ -352,14 +379,20 @@ public:
     bool isReferenced() const { return m_referenced; }
 
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     bool isIndexable() { return m_reference->isIndexable(); };
 
     std::set<Identifier*> getAllIdentifiers() { return (m_reference ? m_reference->getAllIdentifiers() : std::set<Identifier*>{}); };
 
+    /*
+        let i=12, b=27 {};
+        arg 0: 12
+        arg 1: 27
+        arg 2: ...
+    */
     LetName(std::string name, Expression* reference, Vertex* currentVertex) : Identifier(name, reference, currentVertex, letNameClass, notCalculated) {};
 
     ~LetName() {};
@@ -381,9 +414,9 @@ class MutableArgName: public Identifier {
 
 public:
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     bool isIndexable() { return true; }
 
@@ -398,9 +431,9 @@ class ImmutableArgName: public Identifier {
 
 public:
 
-    void markAsUse(Vertex* currentVertex, int position, int size);
+    void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-    void markAsDef(Vertex* currentVertex, int position, int size);
+    void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
     bool isIndexable() { return false; }
 

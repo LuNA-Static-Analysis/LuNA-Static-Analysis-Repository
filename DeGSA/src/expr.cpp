@@ -95,7 +95,7 @@ Expression::Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTab
                 break;
             case '|':
                 if (op.size() > 1 && op[1] == '|') {
-                    _expressionType = andNode;
+                    _expressionType = orNode;
                 }
                 break;
             default: std::cout << "INTERNAL ERROR: unknown operation in Expression constructor at line " << ASTexpr->line_ << ": " << op[0] << std::endl;
@@ -432,7 +432,9 @@ std::set<Identifier*> Expression::getAllIdentifiers() {
     if (0 < 0)
     arg 0: condition
 */
-void Expression::markAsUse(Vertex* currentVertex, int position, int size){
+void Expression::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
+    ForwardedSite binding{bindingSite, context.forwarded};
+    if (bindingSite.vertex) context.forwarded = &binding;
     std::cout << "Expression " << _ASTexpr->to_string() << " is being marked as used" << std::endl;
     switch(_expressionType){
 
@@ -450,14 +452,14 @@ void Expression::markAsUse(Vertex* currentVertex, int position, int size){
         case andNode:
         case orNode:
             if (_leftExpr != nullptr)
-                _leftExpr->markAsUse(currentVertex, position, size);
+                _leftExpr->markAsUse(currentVertex, position, size, context);
             if (_rightExpr != nullptr)
-                _rightExpr->markAsUse(currentVertex, position, size);
+                _rightExpr->markAsUse(currentVertex, position, size, context);
             return;
         
         case identifierNode:
             if (_identifier != nullptr)
-                _identifier->markAsUse(currentVertex, position, size);
+                _identifier->markAsUse(currentVertex, position, size, context);
             return;
         
         case stringNode:
@@ -469,7 +471,7 @@ void Expression::markAsUse(Vertex* currentVertex, int position, int size){
         case intCastNode:
         case stringCastNode:
             if (_leftExpr != nullptr)
-                _leftExpr->markAsUse(currentVertex, position, size);
+                _leftExpr->markAsUse(currentVertex, position, size, context);
             return;
         
         // only noneNode must be left
@@ -495,7 +497,9 @@ void Expression::markAsUse(Vertex* currentVertex, int position, int size){
     if (0 < 0)
     arg 0: condition
 */
-void Expression::markAsDef(Vertex* currentVertex, int position, int size){
+void Expression::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
+    ForwardedSite binding{bindingSite, context.forwarded};
+    if (bindingSite.vertex) context.forwarded = &binding;
     std::cout << "Expression " << _ASTexpr->to_string() << " is being marked as defined" << std::endl;
 
     switch(_expressionType){
@@ -522,17 +526,17 @@ void Expression::markAsDef(Vertex* currentVertex, int position, int size){
         switch(_identifier->getClass()){
             case mutableArgNameClass: { //ok
                 MutableArgName* mutableArgName = dynamic_cast<MutableArgName*>(_identifier);
-                mutableArgName->markAsDef(currentVertex, position, size);
+                mutableArgName->markAsDef(currentVertex, position, size, context);
                 return;
             }
             case baseDFNameClass: {//ok
                 BaseDFName* baseDFName = dynamic_cast<BaseDFName*>(_identifier);
-                baseDFName->markAsDef(currentVertex, position, size);
+                baseDFName->markAsDef(currentVertex, position, size, context);
                 return;
             }
             case indexedDFNameClass: {//ok
                 IndexedDFName* indexedDFName = dynamic_cast<IndexedDFName*>(_identifier);
-                indexedDFName->markAsDef(currentVertex, position, size);
+                indexedDFName->markAsDef(currentVertex, position, size, context);
                 return;
             }
 
@@ -551,7 +555,7 @@ void Expression::markAsDef(Vertex* currentVertex, int position, int size){
             
             case letNameClass: {//ok
                 LetName* letName = dynamic_cast<LetName*>(_identifier);
-                letName->getReference()->markAsDef(currentVertex, position, size);
+                letName->getReference()->markAsDef(currentVertex, position, size, context);
                 return;
             }
 

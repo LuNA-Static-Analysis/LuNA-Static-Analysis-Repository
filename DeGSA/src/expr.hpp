@@ -22,6 +22,7 @@ private:
   std::string _constant; // int, string, real LuNA constant
   expr* _ASTexpr;
   Vertex* _vertex;
+  AccessSite bindingSite{nullptr, 0};
 
   static inline z3::context* pZ3Context {nullptr};
   static inline z3::solver* pZ3Solver {nullptr};
@@ -31,6 +32,8 @@ private:
   void initializeZ3();
 
 public:
+
+  void setBindingSite(Vertex* vertex, int position) { bindingSite = {vertex, position}; }
 
   // try getting a constant
   Expression calculateValue();
@@ -42,6 +45,9 @@ public:
       calculateValueType();
     return _valueType; 
   };
+
+  Expression* leftOperand() const { return _leftExpr; }
+  Expression* rightOperand() const { return _rightExpr; }
 
   expr* getASTExpr() { return _ASTexpr; };
 
@@ -58,9 +64,9 @@ public:
 
   Vertex* getVertex() { return _vertex; };
 
-  void markAsUse(Vertex* currentVertex, int position, int size);
+  void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-  void markAsDef(Vertex* currentVertex, int position, int size);
+  void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
   bool isIndexable();
 

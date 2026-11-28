@@ -1,19 +1,8 @@
 #include "json_reporter.cpp"
 
-bool Vertex::Binding::operator<(const Binding b) const {//todo check that it works (it was working afaik)
-    if ((long)(_pointerTo) < (long)b._pointerTo){
-        return true;
-    } else if ((long)(_pointerFrom) > (long)(b._pointerFrom)){
-        return true;
-    } else if ((long)(_identifier) > (long)(b._identifier)){
-        return true;
-    } else {
-        return false;
-    }
-}
-
-void Vertex::bindTo(Vertex* pointerTo, int pointerToIndex, int pointerFromIndex, Identifier* identifier) {
-    auto binding = new Binding(pointerTo, pointerToIndex, this, pointerFromIndex, identifier);
+void Vertex::bindTo(Vertex* pointerTo, int pointerToIndex, int pointerFromIndex,
+                    IndexedDFName* definedDF, IndexedDFName* usedDF, ExpressionEquality equality) {
+    auto binding = new Binding(pointerTo, pointerToIndex, this, pointerFromIndex, definedDF, usedDF, equality);
     m_outSet.insert(binding);
     pointerTo->m_inSet.insert(binding);
 }
@@ -65,13 +54,15 @@ void Vertex::printGenericInfo(std::ostream* outputTarget) {
     *outputTarget << "Vertices before (\"in\"):";
     for (auto b: m_inSet){
         //todo perhaps redo?
-        *outputTarget << " " << b->getPointerTo() << "(" << b->getId() << ")";
+        *outputTarget << " " << b->getPointerFrom() << "(" << b->getDefinedDF()
+                      << ", " << (b->getEquality() == definitelyEqual ? "definitelyEqual" : "maybeEqual") << ")";
     }
     *outputTarget << std::endl;
 
     *outputTarget << "Vertices after (\"out\"):";
     for (auto b: m_outSet){
-        *outputTarget << " " << b->getPointerTo() << "(" << b->getId() << ")";
+        *outputTarget << " " << b->getPointerTo() << "(" << b->getUsedDF()
+                      << ", " << (b->getEquality() == definitelyEqual ? "definitelyEqual" : "maybeEqual") << ")";
     }
     *outputTarget << std::endl;
 
@@ -166,6 +157,7 @@ bool SubVertex::initializeVertex() {
                     argName = new ImmutableArgName(identifierDeclaredName, nullptr, this, declaredArg.type);
                 }
             } else {
+                _callArgs[i]->setBindingSite(this, i);
                 if (declaredArg.type == nameType) {
                     argName = new MutableArgName(identifierDeclaredName, _callArgs[i], this, nameType/*todo calculate later dynamically*/);
                 } else {
@@ -374,6 +366,7 @@ bool LetVertex::initializeVertex() {
         }
 
         Expression* letExpr = new Expression(assignment->expr_, m_declaredOutsideIdsMap, this);
+        letExpr->setBindingSite(this, static_cast<int>(letNamesVector->size()));
         LetName* letName = new LetName(*(assignment->name_->get_value()), letExpr, this);
         m_declaredInsideIdsMap.insert( { letString, letName } );
         m_declaredBothIdsMap.insert( { letString, letName } );

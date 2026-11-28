@@ -150,35 +150,28 @@ public:
         }
     }
 
-    // this function binds vertices to each other
-    // currently function initializes "in" and "out" of imports using BASENAMES
-    void bindVertices(){
-        std::cout << "\nbindVertices started\n" << std::endl;
-        // go through all basenames and bind imports depending on what info BASENAMES has
-        for (BaseDFName* baseName: BASENAMES){
-            std::cout << "checking \"" + baseName->getName() << "\":" << std::endl;
-
-            // this map has information about what indexed/simple DFs there is and with how many indices
-            // they are used and defined in what vertices
-            // basically: map(int size, pair<vector use, vector def>);
-            //std::map<int, std::pair<std::vector<Vertex*>*, std::vector<Vertex*>*>> _sizeToUseDefVectors = {};
-            auto pData = baseName->getData();
-            std::vector<int> aSizes = pData->getAllSizes();
-            for (auto size : aSizes) {
-                auto pUseVector = pData->getUseVectorByIndicesSize(size);
-                auto pDefVector = pData->getDefVectorByIndicesSize(size);
-                if (!pUseVector || !pDefVector)
-                    continue;
-                for (auto useVertexPair : *pUseVector) {
-                    for (auto defVertexPair : *pDefVector) {
-                        int pointerToIndex = useVertexPair.second;
-                        int pointerFromIndex = defVertexPair.second;
-                        defVertexPair.first->bindTo(useVertexPair.first, pointerToIndex, pointerFromIndex, baseName);//todo check if this works correctly
+    void bindVertices() {
+        for (auto base : BASENAMES) {
+            base->collectIndexedDFs();
+            const auto& objects = base->getIndexedDFs();
+            for (const auto& [definedDF, writes] : objects) {
+                if (writes.kind == use) continue;
+                for (const auto& [usedDF, reads] : objects) {
+                    if (reads.kind == def) continue;
+                    const auto equality = BaseDFName::compareIndexedDFs(*definedDF, *usedDF);
+                    if (equality == notEqual) continue;
+                    for (const auto& writer : writes.sites) {
+                        if (writer.kind == use) continue;
+                        for (const auto& reader : reads.sites) {
+                            if (reader.kind != def) {
+                                writer.vertex->bindTo(reader.vertex, reader.position, writer.position,
+                                                      definedDF, usedDF, equality);
+                            }
+                        }
                     }
                 }
             }
         }
-        std::cout << "\nbindVertices finished\n" << std::endl;
     }
 
     // this function compiles all information related to DF usage by CFs
@@ -282,14 +275,13 @@ public:
             callstack.push_back(vertex);
             marked.insert(vertex);
             for (auto nextBinding : vertex->getOutSet()) {
-                if (nextBinding->getId()->getClass() == indexedDFNameClass && dynamic_cast<IndexedDFName*>(nextBinding->getId())->getExpressionsVector().size() > 0) {
-                    continue; // indexed DF, ingore it for now TODO do cool things after DFTS
-                } else {
-                    // found simple DF or iterator
-                    for (auto newFoundCycle : DFS(nextBinding->getPointerTo(), marked, callstack)) {
-                        if (foundCycles.find(newFoundCycle) == foundCycles.end())
-                            foundCycles.insert(newFoundCycle);
-                    }
+                auto target = nextBinding->getPointerTo();
+                // Alias-forwarding sites describe participation, not execution dependencies.
+                if (nextBinding->getEquality() != definitelyEqual ||
+                    vertex->getVertexType() == subVF || vertex->getVertexType() == letVF ||
+                    target->getVertexType() == subVF || target->getVertexType() == letVF) continue;
+                for (auto cycle : DFS(target, marked, callstack)) {
+                    foundCycles.insert(cycle);
                 }
             }
             return foundCycles;
@@ -554,6 +546,9 @@ public:
 
         dumpAtomicCFDF();
 
+        *outputTarget << "\nIndexed DF registry\n";
+        for (auto base : BASENAMES) base->printIndexedDFs(*outputTarget);
+
         *outputTarget << "\n============ Created DDG =============" << std::endl;
 
         // 4. search for errors
@@ -577,33 +572,5 @@ public:
 
         *outputTarget << "\nTime to build DDG: " << (double)graphBuildTotal / 1000000000 << " seconds" << std::endl;
         *outputTarget << "\nTime to build DDG (system): " << (double)graphBuildTotalSystem / 1000000000 << " seconds" << std::endl;
-
-        //===================================
-        //z3 proto
-        z3::context ctx;
-        z3::solver s(ctx);
-
-        // Define integer variables
-        z3::expr x = ctx.int_const("x");
-        z3::expr y = ctx.int_const("y");
-
-        // Add constraints: x > 10 AND y > 10 AND x + y == 42
-        s.add(x > 10);
-        s.add(y > 10);
-        s.add(x + y == 42);
-
-        *outputTarget << "Z3 testing:\n\n";
-        // Check satisfiability
-        if (s.check() == z3::sat) {
-            z3::model m = s.get_model();
-            *outputTarget << "Satisfiable!\n";
-            *outputTarget << "x = " << m.eval(x) << "\n";
-            *outputTarget << "y = " << m.eval(y) << "\n";
-        } else {
-            *outputTarget << "Unsatisfiable.\n";
-        }
-        //===================================
-
-
     }
 };
