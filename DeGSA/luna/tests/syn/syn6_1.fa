@@ -1,3 +1,4 @@
+// SYN6.1
 import printa(real) as print;
 import printb(real) as print;
 

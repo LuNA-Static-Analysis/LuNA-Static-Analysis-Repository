@@ -1,0 +1,10 @@
+// SEM3.1
+// The scalar k is consumed inside an index and has no writer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a, k;
+    init(7, a[2]);
+    print(a[k]);
+}

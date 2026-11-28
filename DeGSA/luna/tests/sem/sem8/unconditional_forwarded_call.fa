@@ -1,0 +1,15 @@
+// SEM8
+// Every invocation recursively calls again.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    init(3, a[0]);
+    again(a[0]);
+}
+
+sub again(int v) {
+    print(v);
+    again(v);
+}

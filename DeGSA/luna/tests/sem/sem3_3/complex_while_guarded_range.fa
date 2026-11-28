@@ -1,0 +1,21 @@
+// No semantic errors expected.
+// Each selected row has writers for exactly the three columns requested by scan.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    while k < 4, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                for j = 0..2 { init(j, row[k + 2 * j]); }
+                scan(row, k);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub scan(name row, int offset) {
+    for j = 0..2 { print(row[j + offset + j]); }
+}

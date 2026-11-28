@@ -1,0 +1,11 @@
+// SEM3.3
+// The scalar is initialized, but neither indexed cell has a writer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    init(1, a);
+    print(a);
+    for i = 0..1 { print(a[i]); }
+}

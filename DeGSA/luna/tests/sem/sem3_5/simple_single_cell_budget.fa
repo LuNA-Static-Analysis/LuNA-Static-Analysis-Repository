@@ -1,0 +1,10 @@
+// No semantic errors expected.
+// The only reader uses the one request allocated to cell 2.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    init(1, a[1 + 1]) @ { req_count a[2] = 1; };
+    print(a[2]);
+}

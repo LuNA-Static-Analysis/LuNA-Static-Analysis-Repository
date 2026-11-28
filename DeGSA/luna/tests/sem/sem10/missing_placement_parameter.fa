@@ -1,0 +1,17 @@
+// SEM10
+// fill uses node for placement and the caller omits it.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    fill(x[1]);
+    print(x[1]);
+}
+
+sub fill(name slot) {
+    init(5, slot);
+} @ {
+    nfparam node;
+    locator_cyclic slot => node;
+}

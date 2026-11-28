@@ -1,0 +1,22 @@
+// SEM4
+// The selected sibling is initialized and consumed. The first column written in each active row remains unused.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int key) {
+    df grid, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        init(7, grid[i + 1][2 * i + 2]);
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                fill(row[i + keys[i] + i + 1]);
+            }
+        }
+    }
+}
+
+sub fill(name dst) {
+    init(8, dst);
+    print(dst);
+}

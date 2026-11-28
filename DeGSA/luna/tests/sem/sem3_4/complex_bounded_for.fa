@@ -1,0 +1,19 @@
+// SEM3.4
+// The explicit request selects the unwritten cell one column beyond its producer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid;
+    init(1, grid[3][5]);
+    print(grid[3][5]);
+    for i = 0..4 {
+        if (i >= 2) {
+            if (i <= 2) {
+                let row = grid[i + 1] {
+                    print(i) @ { request row[2 * i + 1 + 1]; };
+                }
+            }
+        }
+    }
+}

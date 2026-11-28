@@ -1,0 +1,18 @@
+// No semantic errors expected.
+// The explicit request resolves to the initialized cell [3][5].
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    init(1, grid[3][5]);
+    print(grid[3][5]);
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                print(k) @ { request row[k * k + 1]; };
+            }
+        }
+    }
+    print(stop);
+}

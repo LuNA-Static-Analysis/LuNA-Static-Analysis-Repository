@@ -1,0 +1,10 @@
+// No semantic errors expected.
+// The name parameter leaves the output type unknown.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    init(7, x[2]);
+    print(x[2]);
+}

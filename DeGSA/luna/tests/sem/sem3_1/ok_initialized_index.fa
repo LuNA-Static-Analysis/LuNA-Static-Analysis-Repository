@@ -1,0 +1,11 @@
+// No semantic errors expected.
+// Both the subscript and the selected cell have writers.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a, k;
+    init(7, a[2]);
+    init(2, k);
+    print(a[k]);
+}

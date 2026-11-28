@@ -1,0 +1,21 @@
+// No semantic errors expected.
+// The guarded read reaches an initialized cell. Its output type is unknown from the import signature.
+import c_init_int(int, name) as init;
+import printfl(real) as print;
+
+sub main(int key) {
+    df grid, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        init(7, grid[i + 1][2 * i + 2]);
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                show(row[i + keys[i] + i]);
+            }
+        }
+    }
+}
+
+sub show(real v) {
+    print(v);
+}

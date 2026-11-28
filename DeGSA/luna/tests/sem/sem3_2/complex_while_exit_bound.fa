@@ -1,0 +1,22 @@
+// No semantic errors expected.
+// A literal seeds the chain before the guarded cell read.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, token, stop;
+    init(2, grid[3][5]);
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                relay(row[k * k + 1], token);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub relay(int v, name dst) {
+    init(v, dst);
+    print(dst);
+}

@@ -1,0 +1,11 @@
+// SEM3.3
+// SEM4
+// The reader requests columns 1 and 3, but the writer visits only even columns.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    for i = 0..4 { init(i, a[1][2 * i]); }
+    for j = 0..4 { print(a[1][j]); }
+}

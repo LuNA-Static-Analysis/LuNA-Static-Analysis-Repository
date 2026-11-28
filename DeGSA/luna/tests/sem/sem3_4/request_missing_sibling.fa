@@ -1,0 +1,11 @@
+// SEM3.4
+// SEM4
+// The explicit request targets x[1]. The writer initializes x[0].
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    init(8, x[0]);
+    print(2) @ { request x[1]; };
+}

@@ -1,3 +1,5 @@
+// SYN2
+// SYN2
 import printint(int) as printint;
 sub main(){
         print(1);

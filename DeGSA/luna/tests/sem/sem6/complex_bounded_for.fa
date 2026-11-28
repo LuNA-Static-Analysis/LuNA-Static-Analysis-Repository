@@ -1,0 +1,22 @@
+// SEM6
+// The enclosing guard fixes the subprogram argument at 2 on every call.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid;
+    init(1, grid[3][5]);
+    for i = 0..4 {
+        if (i >= 2) {
+            if (i <= 2) {
+                let row = grid[i + 1] {
+                    show(i, row[2 * i + 1]);
+                }
+            }
+        }
+    }
+}
+
+sub show(int n, int v) {
+    if (n == 2) { print(v); }
+}

@@ -1,0 +1,21 @@
+// SEM7
+// The subprogram adds a comparison result to an indexed DF value.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int key) {
+    df grid, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        init(1, grid[i + 1][2 * i + 2]);
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                show(i, row[i + keys[i] + i]);
+            }
+        }
+    }
+}
+
+sub show(int n, int v) {
+    print((n < v) + v);
+}

@@ -1,0 +1,8 @@
+// SEM3.4
+// An explicit request names a scalar without a writer.
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    print(1) @ { request x; };
+}

@@ -1,0 +1,23 @@
+// SEM8
+// Once the selected cell is available, every invocation makes another recursive call.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid;
+    init(7, grid[3][5]);
+    for i = 0..4 {
+        if (i >= 2) {
+            if (i <= 2) {
+                let row = grid[i + 1] {
+                    again(i, row[2 * i + 1]);
+                }
+            }
+        }
+    }
+}
+
+sub again(int n, int v) {
+    print(v);
+    again(n, v);
+}

@@ -1,0 +1,14 @@
+// SEM9
+// A structured call supplies the completion token.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x, done;
+    fill(x) >> (done);
+    if done { print(x); }
+}
+
+sub fill(name dst) {
+    init(1, dst);
+}

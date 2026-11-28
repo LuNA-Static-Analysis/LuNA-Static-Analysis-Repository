@@ -1,0 +1,24 @@
+// No semantic errors expected.
+// The guarded call supplies the node used by fill.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                fill(row[k * k + 1]) @ { nfparam node => 0; };
+                print(row[k * k + 1]);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub fill(name dst) {
+    init(1, dst);
+} @ {
+    nfparam node;
+    locator_cyclic dst => node;
+}

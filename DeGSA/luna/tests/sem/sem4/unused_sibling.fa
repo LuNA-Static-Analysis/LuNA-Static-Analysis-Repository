@@ -1,0 +1,10 @@
+// SEM4
+// row[1] has a writer but only row[0] is read.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df row;
+    for i = 0..1 { init(i, row[i]); }
+    print(row[0]);
+}

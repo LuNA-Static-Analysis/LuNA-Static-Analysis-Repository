@@ -1,0 +1,14 @@
+// SEM9
+// The completion token is attached to a structured CF.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x, done;
+    fill(x[0]) >> (done);
+    if done { print(x[0]); }
+}
+
+sub fill(name slot) {
+    init(3, slot);
+}
