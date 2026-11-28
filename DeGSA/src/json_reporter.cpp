@@ -212,25 +212,25 @@ static std::string DFDcreateParticipant(
 
     std::vector<std::string> initialized;
     std::vector<std::string> used;
-    auto appendAccesses = [](auto& entries, const auto& accesses) {
-        for (const auto& [vertex, position] : accesses) {
-            entries.push_back(DFDcreateIndexCallstack(vertex, position));
+    auto appendDefinitions = [&](const auto& defs) {
+        for (const auto& [vertex, position] : defs)
+            initialized.push_back(DFDcreateIndexCallstack(vertex, position, false));
+    };
+    auto appendUses = [&](const DataIdentifier& identifier, int depth, const auto& uses) {
+        for (const auto& [vertex, position] : uses) {
+            for (bool inside : identifier.getIndexRoles(depth, vertex, position))
+                used.push_back(DFDcreateIndexCallstack(vertex, position, inside));
         }
     };
 
-    // The graph groups DF accesses by base declaration and index depth.
     int indexCount = 0;
     if (auto base = DFDresolveBase(pIdentifier, indexCount)) {
         const auto data = base->getData();
-        if (auto defs = data->getDefVectorByIndicesSize(indexCount)) {
-            appendAccesses(initialized, *defs);
-        }
-        if (auto uses = data->getUseVectorByIndicesSize(indexCount)) {
-            appendAccesses(used, *uses);
-        }
+        if (auto defs = data->getDefVectorByIndicesSize(indexCount)) appendDefinitions(*defs);
+        if (auto uses = data->getUseVectorByIndicesSize(indexCount)) appendUses(*base, indexCount, *uses);
     } else if (auto data = dynamic_cast<DataIdentifier*>(pIdentifier)) {
-        appendAccesses(initialized, data->getDefVector());
-        appendAccesses(used, data->getUseVector());
+        appendDefinitions(data->getDefVector());
+        appendUses(*data, 0, data->getUseVector());
     }
 
     params["initialized"] = createArray(initialized);
@@ -249,9 +249,10 @@ static BaseDFName* DFDresolveBase(Identifier* identifier, int& indexCount) {
     return dynamic_cast<BaseDFName*>(identifier);
 }
 
-static std::string DFDcreateIndexCallstack(Vertex* vertex, int position) {
+static std::string DFDcreateIndexCallstack(Vertex* vertex, int position, bool inside) {
     return "{\"callstack\": " + createCallstackFromVertex(vertex)
-         + ", \"index\": " + std::to_string(position) + "}";
+         + ", \"index\": " + std::to_string(position)
+         + ", \"isInsideIndex\": " + (inside ? "true" : "false") + "}";
 }
 
 //=====================

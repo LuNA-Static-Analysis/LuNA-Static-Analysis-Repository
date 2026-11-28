@@ -20,6 +20,7 @@ void Identifier::calculateValueType(){
 
 void BaseDFName::markAsUse(Vertex* vertex, int position, int size, AccessContext context){
     std::cout << "Base DF name " << m_name << " is being marked as used" << std::endl;
+    recordIndexRole(size, vertex, position, context.isInsideIndex);
     _data.addUse(vertex, size, position);
 }
 
@@ -104,7 +105,7 @@ void IndexedDFName::markAsUse(Vertex* currentVertex, int position, int size, Acc
         if (exp == nullptr){
             std::cout << "INTERNAL ERROR: encountered nullptr Expression at IndexedDFName.markAsUse()" << std::endl;
         } else {
-            exp->markAsUse(currentVertex, position, 0, {context.forwarded, nullptr}); // zero because these are expressions inside indices, they do not stack indices count from the parent
+            exp->markAsUse(currentVertex, position, 0, {context.forwarded, nullptr, true}); // zero because these are expressions inside indices, they do not stack indices count from the parent
         }
     }
     if (_base != nullptr)
@@ -125,7 +126,7 @@ void IndexedDFName::markAsDef(Vertex* currentVertex, int position, int size, Acc
         if (exp == nullptr){
             std::cout << "INTERNAL ERROR: encountered nullptr Expression at IndexedDFName.markAsDef()" << std::endl;
         } else {
-            exp->markAsUse(currentVertex, position, 0, {context.forwarded, nullptr}); // zero because these are expressions inside indices, they do not stack indices count from the parent
+            exp->markAsUse(currentVertex, position, 0, {context.forwarded, nullptr, true}); // zero because these are expressions inside indices, they do not stack indices count from the parent
         }
     }
     if (_base != nullptr)
@@ -178,6 +179,7 @@ Expression* ForIteratorName::getRightBorder(){
 void ForIteratorName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "For iterator " << m_name << " is being marked as used" << std::endl;
     // size is of no importance as iterator can not be indexed
+    recordIndexRole(0, currentVertex, position, context.isInsideIndex);
     for (auto entry : _aUseVector) {
         if (entry.first == currentVertex && entry.second == position) {
             std::cout << "INTERNAL ERROR: for iterator " << m_name << " is being marked as used by the same vertex and position as before" << std::endl;
@@ -212,6 +214,7 @@ Expression* WhileIteratorName::getStartExpr(){
 void WhileIteratorName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "While iterator " << m_name << " is being marked as used" << std::endl;
     // size is of no importance as iterator can not be indexed
+    recordIndexRole(0, currentVertex, position, context.isInsideIndex);
     for (auto entry : _aUseVector) {
         if (entry.first == currentVertex && entry.second == position) {
             std::cout << "INTERNAL ERROR: while iterator " << m_name << " is being marked as used by the same vertex and position as before" << std::endl;

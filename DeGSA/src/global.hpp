@@ -26,6 +26,7 @@ struct ForwardedSite {
 struct AccessContext {
     const ForwardedSite* forwarded = nullptr;
     IndexedDFName* resolved = nullptr;
+    bool isInsideIndex = false;
 };
 
 std::set<BaseDFName*> BASENAMES = {}; // all names declared after the keyword "df"

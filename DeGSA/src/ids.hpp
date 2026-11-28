@@ -8,6 +8,7 @@
 #include "expr.hpp"
 
 #include <memory>
+#include <tuple>
 
 class BaseDFName;
 class IndexedDFName;
@@ -100,7 +101,19 @@ public:
 };
 
 class DataIdentifier {//TODO this should be used for main args too
+    using UseLocation = std::tuple<int, Vertex*, int>;
+    std::map<UseLocation, std::set<bool>> indexRoles;
+
+protected:
+    void recordIndexRole(int depth, Vertex* vertex, int position, bool inside) {
+        indexRoles[{depth, vertex, position}].insert(inside);
+    }
+
 public:
+    const std::set<bool>& getIndexRoles(int depth, Vertex* vertex, int position) const {
+        return indexRoles.at({depth, vertex, position});
+    }
+
     std::vector<std::pair<Vertex*, int>> getUseVector() { return _aUseVector; }
     std::vector<std::pair<Vertex*, int>> getDefVector() { return _aDefVector; }
 protected:
