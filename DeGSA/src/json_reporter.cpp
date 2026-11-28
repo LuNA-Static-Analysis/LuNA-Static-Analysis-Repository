@@ -12,7 +12,7 @@ class JsonReporter {
 
 public:
 
-static std::string DFDcreateDFDump(std::vector<Vertex*> apVertices)//todo differentiate variables -- add address
+static std::string DFDcreateDFDump(std::vector<Vertex*> apVertices)
 {
     std::vector<std::string> functionEntries = {};
 
