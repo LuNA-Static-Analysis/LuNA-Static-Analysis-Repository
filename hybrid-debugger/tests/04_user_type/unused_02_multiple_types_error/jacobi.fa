@@ -106,8 +106,8 @@ sub exchange_edges(int subgrids_count_x, int subgrids_count_y, name subgrid_no_e
     for i = 0..subgrids_count_x-1 for j = 0..subgrids_count_y-1 {
         extract_own_edges(subgrid_no_edges[i][j], west_out[i][j], east_out[i][j], north_out[i][j], south_out[i][j]);
         set_neighbor_edges(
-            subgrid_no_edges[i][j],
             west_in[i][j], east_in[i][j], north_in[i][j], south_in[i][j],
+            subgrid_no_edges[i][j],
             subgrid[i][j]
         ) @ {
             delete subgrid_no_edges[i][j];
