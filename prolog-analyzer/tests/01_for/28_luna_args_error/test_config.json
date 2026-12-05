@@ -1,0 +1,23 @@
+{
+  "arrange": [],
+  "act": {
+    "command": "adapt --run prolog main.fa",
+    "can_fail": false
+  },
+  "assert": {
+    "stdout": {
+      "match_lines": [
+        "wc:Found 1 error",
+        "wc:warning[SEM3.3W]*DF x",
+        "wc:line 7*for",
+        "wc:line 11*for",
+        "wc:from 1 to *m*+*1* with step 1",
+        "wc:from 0 to n with step 1"
+      ]
+    },
+    "stderr": {
+      "empty": true
+    },
+    "save": ["stderr", "stdout"]
+  }
+}
