@@ -34,8 +34,8 @@ extend(BaseAliases, Names, CallStack, ExtendedAliases) :-
  *
  * Cuts are used since the `Expression`'s structure can be a limited number of
  * things (number, identifier, expression tree etc.), and if it is not one of them,
- * there's an error somewhere that shoud be reported.
- * Therefore if one variant succedes, we dont look for others, and the error is
+ * there's an error somewhere that should be reported.
+ * Therefore if one variant succeeds, we dont look for others, and the error is
  * reported only if all variants are not applicable.
  */
 resolve(_, Expression, Expression) :-
