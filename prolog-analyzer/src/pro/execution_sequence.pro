@@ -107,9 +107,13 @@ walk(Body, Aliases, CallStack, ExecutionSequenceAcc, ExecutionSequence) :-
     walk(ForBody, InnerAliases, InnerCallStack, NewExecutionSequenceAcc, ExecutionSequence).
 
 main_root_ctx(RootCtx) :-
-    ja:subroutine(MainId, "main", _), ja:body(MainId, MainBody),
+    ja:subroutine(MainId, "main", struct), ja:body(MainId, MainBody),
     MainCallStack = [MainId],
-    dict_create(MainAliases, aliases, []),
+
+    ja:arg_names("main", MainFormalArgNames),
+    dict_create(EmptyMainAliases, aliases, []),
+    aliases:extend(EmptyMainAliases, MainFormalArgNames, [], MainAliases),
+
     RootCtx = [MainBody, MainAliases, MainCallStack].
 
 walk(RootCtx, Es) :-
