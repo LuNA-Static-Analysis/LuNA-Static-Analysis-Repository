@@ -8,11 +8,18 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired, CalledProcessError
-from typing import Final, Iterable, Collection, Literal, NewType
+from typing import Final, Iterable, Collection, Literal
 
 import click
 
-Error = NewType('Error', str)
+
+class Error(str):
+    def with_note(self, note: str) -> Error:
+        note = note.strip()
+        if not note:
+            return self
+        note = note[0].lower() + note[1:]
+        return Error(f'{self} ({note})')
 
 REGEX_SPECIAL_CHARACTERS: Final[str] = '\\.+*?[^]$(){}=!<>|:-'
 ESCAPE_CODE_REGEX: Final[re.Pattern] = re.compile(r'\x1b\[[0-9;]*[a-zA-Z]')
@@ -225,13 +232,13 @@ def run_test(test_name: str, test_dir: Path) -> bool:
         if 'stdout' not in save:
             save_output(process.stdout, test_dir, STDOUT_FILE_NAME)
 
-        return fail(error)
+        return fail(error.with_note(f'See "{test_dir / STDOUT_FILE_NAME}"'))
 
     if error := stderr_assert.check(process):
         if 'stderr' not in save:
             save_output(process.stderr, test_dir, STDERR_FILE_NAME)
 
-        return fail(error)
+        return fail(error.with_note(f'See "{test_dir / STDERR_FILE_NAME}"'))
 
     return success()
 
