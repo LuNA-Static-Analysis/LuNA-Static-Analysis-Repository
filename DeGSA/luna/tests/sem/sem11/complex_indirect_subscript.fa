@@ -1,0 +1,17 @@
+// SEM11
+// With two nodes the guarded reader requests the selected cell from node 0, while its writer placed it on node 1.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int key) {
+    df grid, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        init(7, grid[i + 1][2 * i + 2]) @ { locator_cyclic grid[p][q] => 1; };
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                print(row[i + keys[i] + i]) @ { locator_cyclic row[q] => 0; };
+            }
+        }
+    }
+}

@@ -1,0 +1,10 @@
+// SEM3.5
+// Two consumers request the same scalar with a budget of 1.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    init(7, x) @ { req_count x = 1; };
+    for i = 0..1 { print(x + i); }
+}

@@ -1,0 +1,13 @@
+// SEM3.2
+// a needs b[1], whose producer needs a.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a, b;
+    let slot = b[1] {
+        init(b[1], a);
+        init(a, slot);
+        print(slot);
+    }
+}

@@ -2,646 +2,576 @@
 #include "vertices.cpp"
 #include "ids.cpp"
 #include "expr.cpp"
+#include "parameter_usage.hpp"
 #include "json_reporter.cpp"
 
 #include <chrono>
 #include <fstream>
 #include <queue>
 
+//todo apt-get install libz3-dev for this to work
+#include <z3++.h>
+
 using ns = std::chrono::nanoseconds;
 
 class DDG {
 
-    public:
+public:
 
-        ast* astobj; // input AST
+    ast* _astobj; // input AST
+    std::string _fileName;
+    std::ostream* _outputTarget;
 
-        std::string fileName;
-
-        void findSubs(ast* astobj){
-
-            for (auto subDef: (*(astobj->program_->sub_defs))){
-
-                import* importDecl = dynamic_cast<import*>(subDef);
-                luna_sub_def* subDecl = dynamic_cast<luna_sub_def*>(subDef);
-                
-                if (subDecl != NULL) { // found a structured CF
-
-                    std::cout << "Non-import (structured sub) found: ";
-                    std::string subName = *(subDecl->code_id_->get_value());
-
-                    if (subName == "main"){ // main found
-                        std::cout << "main()!" << std::endl;
-                    } else {
-                        std::cout << subName << std::endl;
-                    }
-
-                    // save args of this CF to use it in initializeVertex
-                    std::vector<DeclaredArg> declaredArgs = {};
-                    if (subDecl->params_->param_seq_ != nullptr){
-                        for (auto arg : *(subDecl->params_->param_seq_->params_)) {
-                            ValueType type;
-                            std::string lunaType = *(arg->type_->value_);
-                            if (lunaType == "int") { //todo check all this
-                                type = intType;
-                            } else if (lunaType == "real") {
-                                type = realType;
-                            } else if (lunaType == "string") {
-                                type = stringType;
-                            } else if (lunaType == "value") {
-                                type = valueType;
-                            } else if (lunaType == "name") {
-                                type = nameType;
-                            } else {
-                                type = noneType;
-                            }
-                            declaredArgs.push_back( { *(arg->name_->value_), type } );
-                        }
-                    }
-
-                    auto subCFDecl = CFDECLARATIONS.find(subName);
-                    CFDeclaration* newDeclaration = new CFDeclaration(subName, subCF, declaredArgs, subDecl->block_, subDecl->line_, fileName);
-                    if (subCFDecl != CFDECLARATIONS.end()) {
-
-                        REPORTS.push_back(JsonReporter::createSYN6_2(subCFDecl->second, newDeclaration));
-                        CFDECLARATIONS.erase(subName); // LuNA overwrites declarations with same names and uses the last one
-                    }
-                    CFDECLARATIONS.insert( { subName, newDeclaration } );
-
-                } else if (importDecl != NULL) { // found an import
-
-                    std::cout << "Import (atomic sub) found: ";
-                    std::string importName = *(importDecl->luna_code_id_->get_value());
-                    std::cout << importName << std::endl;
-
-                    std::vector<DeclaredArg> declaredArgs = {};
-                    if (importDecl->params_->seq_ != nullptr){
-                        for (auto arg : *(importDecl->params_->seq_->params_)) {
-                            ValueType type;
-                            std::string lunaType = *(arg->type_->value_);
-                            if (lunaType == "int") { //todo check all this
-                                type = intType;
-                            } else if (lunaType == "real") {
-                                type = realType;
-                            } else if (lunaType == "string") {
-                                type = stringType;
-                            } else if (lunaType == "value") {
-                                type = valueType;
-                            } else if (lunaType == "name") {
-                                type = nameType;
-                            } else {
-                                type = noneType;
-                            }
-                            declaredArgs.push_back( { "", type } );
-                        }
-                    }
-
-                    auto importCFDecl = CFDECLARATIONS.find(importName);
-                    CFDeclaration* newDeclaration = new CFDeclaration(importName, importCF, declaredArgs, nullptr, importDecl->line_, fileName);
-                    if (importCFDecl != CFDECLARATIONS.end()) {
-                        REPORTS.push_back(JsonReporter::createSYN6_1(importCFDecl->second, newDeclaration));
-                        CFDECLARATIONS.erase(importName); // LuNA overwrites declarations with same names and uses the last one
-                    }
-                    CFDECLARATIONS.insert( { importName, newDeclaration } );
-
-                } else {
-                    std::cout << "INTERNAL ERROR: unknown CF of name " + subDef->to_string() 
-                    + " found.\nFunction: findSubs()" << std::endl;
-                }
-                    
-            }
-
+    void declareName(std::set<std::string>& visible, const std::string& name,
+                     const char* duplicateCode, int line, const std::string& subName) {
+        if (!visible.insert(name).second) {
+            JsonReporter::reportNameAt(duplicateCode, name, _fileName, line, subName);
         }
+    }
 
-        // this function binds vertices to each other
-        // currently function initializes "in" and "out" of imports using BASENAMES
-        void bindVertices(){
-            std::cout << "\nbindVertices started\n" << std::endl;
-            // go through all basenames and bind imports depending on what info BASENAMES has
-            for (BaseDFName* baseName: BASENAMES){
-                std::cout << "checking \"" + baseName->getName() << "\":" << std::endl;
-                std::map<int, std::pair<std::vector<Vertex*>*, std::vector<Vertex*>*>> map = baseName->getMap();
-                for (auto entry: map){
-                    for (auto useVertex: *(entry.second.first)){
-                        for (auto defVertex: *(entry.second.second))
-                            defVertex->bindTo(useVertex, baseName);
-                    }
+    void checkBlockDeclarations(const block& body, const std::string& subName, std::set<std::string> visible) {
+        if (auto dfs = body.opt_dfdecls_->dfdecls_) {
+            for (auto name : *dfs->name_seq_->names_) visible.insert(name->to_string());
+        }
+        for (auto stmt : *body.statement_seq_->statements_) {
+            // Only compound statements own a nested block.
+            if (!stmt || dynamic_cast<cf_statement*>(stmt)) continue;
+            auto nested = visible;
+            if (auto loop = dynamic_cast<for_statement*>(stmt)) {
+                const auto& name = *loop->name_->value_;
+                declareName(nested, name, "SYN8.2", loop->line_, subName);
+                if (!NameUsage(name).referencedIn(*loop)) {
+                    JsonReporter::reportUnusedDeclaration("SYN5.7", name, _fileName, loop->line_, subName);
+                }
+            } else if (auto loop = dynamic_cast<while_statement*>(stmt)) {
+                const auto& name = *loop->left_->value_;
+                declareName(nested, name, "SYN8.3", loop->line_, subName);
+                if (!NameUsage(name).referencedIn(*loop)) {
+                    JsonReporter::reportUnusedDeclaration("SYN5.8", name, _fileName, loop->line_, subName);
+                }
+            } else if (auto let = dynamic_cast<let_statement*>(stmt)) {
+                for (auto assignment : *let->assign_seq_->assign_seq_) {
+                    declareName(nested, assignment->name_->to_string(), "SYN8.4", let->line_, subName);
                 }
             }
-            std::cout << "\nbindVertices finished\n" << std::endl;
+            checkBlockDeclarations(*stmt->block_, subName, std::move(nested));
         }
+    }
 
-    public:
+    void findSubs(){
+        for (auto subDef: (*(_astobj->program_->sub_defs))){
+            if (luna_sub_def* subDecl = dynamic_cast<luna_sub_def*>(subDef); subDecl != NULL) { // found a structured CF
+                std::cout << "Non-import (structured sub) found: ";
+                std::string subName = *(subDecl->code_id_->get_value());
+                std::cout << subName << std::endl;
 
-        // SYN5.2, 3, 6, 7, 8 if both use and def sets are empty
-        // SEM4 is def set is not empty, but use is empty
-        void checkUnusedIdentifiers(){
-            for (auto vertex: VERTICES){
-                for (auto nameIdPair: vertex->getDeclaredInsideIdsMap()){
-                    Identifier* identifier = nameIdPair.second;
-                    if (identifier->getUseSet().size() == 0) {
-                        if (identifier->getDefSet().size() == 0) { // SYN5
-                            switch (identifier->getClass()) {
-                                case letNameClass: {
-                                    REPORTS.push_back(JsonReporter::createSYN5_2(
-                                        identifier
-                                    ));
-                                    break;
-                                }
-                                case baseDFNameClass: {
-                                    REPORTS.push_back(JsonReporter::createSYN5_3(
-                                        identifier
-                                    ));
-                                    break;
-                                }
-                                case mutableArgNameClass:
-                                case immutableArgNameClass:
-                                {
-                                    REPORTS.push_back(JsonReporter::createSYN5_6(
-                                        identifier
-                                    ));
-                                    break;
-                                }
-                                case forIteratorNameClass: {
-                                    REPORTS.push_back(JsonReporter::createSYN5_7(
-                                        identifier
-                                    ));
-                                    break;
-                                }
-                                case whileIteratorNameClass: {
-                                    REPORTS.push_back(JsonReporter::createSYN5_8(
-                                        identifier
-                                    ));
-                                    break;
-                                }
-                            }
-                        } else { // SEM4
-                            /*REPORTS.push_back(JsonReporter::createSEM4(
-                                identifier
-                            ));*/
-                        }
-                    }
-                }
-            }
-        }
+                std::set<std::string> parameters;
 
-        // SYN5.4, SYN5.5
-        void checkUnusedCFs(){
-            for (auto cfDeclaration : CFDECLARATIONS){
-                if (!cfDeclaration.second->isUsed) {
-                    if (cfDeclaration.second->type == importCF)
-                        REPORTS.push_back(JsonReporter::createSYN5_4(
-                            cfDeclaration.second
-                        ));
-                    else
-                        REPORTS.push_back(JsonReporter::createSYN5_5(
-                            cfDeclaration.second
-                        ));
-                }
-            }
-        }
-
-        // this function uses breadth search to find cycles in DDG, as this indicates cyclic dependencies
-        // SEM3.2
-        void checkCyclicDependence(){
-
-            class VertexCycleDependence {
-            
-            public:
-
-                std::vector<Vertex*> callstack;
-
-                VertexCycleDependence(std::vector<Vertex*> iCallstack) : callstack(iCallstack) {};
-
-                VertexCycleDependence(const VertexCycleDependence& iVCD) : callstack(iVCD.callstack) {};
-
-                bool operator<(const VertexCycleDependence& other) const { // todo check
-
-                    if (this->callstack.size() < other.callstack.size()) {
-                        return true;
-                    } else if (this->callstack.size() > other.callstack.size()) {
-                        return false;
-                    } else { // check this stuff
-                        int biggerTimes = 0;
-                        for (auto thisElement : this->callstack) {
-                            bool found = false;
-                            for (auto otherElement : other.callstack) {
-                                if (thisElement == otherElement) {
-                                    break;
-                                }
-                            }
-                            if (!found) {
-                                return false;
-                            }
-                        }
-                        return false; //todo why
-                    }
-                }
-
-                static std::set<VertexCycleDependence> DFS(Vertex* vertex, std::set<Vertex*> marked, std::vector<Vertex*> callstack) {
-                    std::set<VertexCycleDependence> foundCycles = {};
-                    if (marked.find(vertex) != marked.end()) {
-                        // already marked -> cycle found, i.e. find this vertex in a callstack and create a cycle
-                        VertexCycleDependence newFoundCycle({});
-                        // find last same vertex, i.e. beginning of the cycle
-                        int lastSameVertex = -1;
-                        for (int i = 0; i < callstack.size(); i++) {
-                            if (vertex == callstack[i])
-                                lastSameVertex = i;
-                        }
-                        // now create a cycle beginning from lastSameVertex up until the callstack end
-                        for (int i = lastSameVertex; i < callstack.size(); i++) {
-                            newFoundCycle.callstack.push_back(callstack[i]);
-                        }
-                        foundCycles.insert(newFoundCycle);
-                        return foundCycles;
-                    }
-                    callstack.push_back(vertex);
-                    marked.insert(vertex);
-                    for (auto nextBinding : vertex->getOutSet()) {
-                        if (nextBinding->getId()->getClass() == indexedDFNameClass && dynamic_cast<IndexedDFName*>(nextBinding->getId())->getExpressionsVector().size() > 0) {
-                            continue; // indexed DF, ingore it for now TODO do cool things after DFTS
+                // save args of this CF to use it in initializeVertex
+                std::vector<DeclaredArg> declaredArgs = {};
+                if (subDecl->params_->param_seq_ != nullptr){
+                    for (auto arg : *(subDecl->params_->param_seq_->params_)) {
+                        ValueType type;
+                        std::string lunaType = *(arg->type_->value_);
+                        if (lunaType == "int") {
+                            type = intType;
+                        } else if (lunaType == "real") {
+                            type = realType;
+                        } else if (lunaType == "string") {
+                            type = stringType;
+                        } else if (lunaType == "value") {
+                            type = valueType;
+                        } else if (lunaType == "name") {
+                            type = nameType;
                         } else {
-                            // found simple DF or iterator
-                            for (auto newFoundCycle : DFS(nextBinding->getPointerTo(), marked, callstack)) {
-                                if (foundCycles.find(newFoundCycle) == foundCycles.end())
-                                    foundCycles.insert(newFoundCycle);
+                            type = noneType;
+                        }
+                        const auto& parameterName = *arg->name_->value_;
+                        declareName(parameters, parameterName, "SYN8.5", arg->line_, subName);
+                        declaredArgs.push_back({parameterName, type});
+                        if (!NameUsage(parameterName).referencedIn(*subDecl)) {
+                            JsonReporter::reportUnusedDeclaration("SYN5.6", parameterName, _fileName, arg->line_, subName);
+                        }
+                    }
+                }
+
+                checkBlockDeclarations(*subDecl->block_, subName, std::move(parameters));
+
+                auto subCFDecl = CFDECLARATIONS.find(subName);
+                CFDeclaration* newDeclaration = new CFDeclaration(subName, subCF, declaredArgs, subDecl->block_, subDecl->line_, _fileName);
+                if (subCFDecl != CFDECLARATIONS.end()) {
+                    /* LuNA overwrites declarations with same names and uses the last one, so we overwrite previous one
+                       and create an error report */
+                    JsonReporter::createSYN6_2(subCFDecl->second, newDeclaration);
+                    CFDECLARATIONS.erase(subName);
+                }
+                CFDECLARATIONS.insert( { subName, newDeclaration } );
+            } else if (import* importDecl = dynamic_cast<import*>(subDef); importDecl != NULL) { // found an import
+                std::cout << "Import (atomic sub) found: ";
+                std::string importName = *(importDecl->luna_code_id_->get_value());
+                std::cout << importName << std::endl;
+
+                std::vector<DeclaredArg> declaredArgs = {};
+                if (importDecl->params_->seq_ != nullptr){
+                    for (auto arg : *(importDecl->params_->seq_->params_)) {
+                        ValueType type;
+                        std::string lunaType = *(arg->type_->value_);
+                        if (lunaType == "int") { //todo check all this
+                            type = intType;
+                        } else if (lunaType == "real") {
+                            type = realType;
+                        } else if (lunaType == "string") {
+                            type = stringType;
+                        } else if (lunaType == "value") {
+                            type = valueType;
+                        } else if (lunaType == "name") {
+                            type = nameType;
+                        } else {
+                            type = noneType;
+                        }
+                        declaredArgs.push_back( { "", type } );
+                    }
+                }
+
+                auto importCFDecl = CFDECLARATIONS.find(importName);
+                CFDeclaration* newDeclaration = new CFDeclaration(importName, importCF, declaredArgs, nullptr, importDecl->line_, _fileName);
+                if (importCFDecl != CFDECLARATIONS.end()) {
+                    /* LuNA overwrites declarations with same names and uses the last one, so we overwrite previous one
+                       and create an error report */
+                    JsonReporter::createSYN6_1(importCFDecl->second, newDeclaration);
+                    CFDECLARATIONS.erase(importName);
+                }
+                CFDECLARATIONS.insert( { importName, newDeclaration } );
+
+            } else {
+                std::cout << "INTERNAL ERROR: unknown CF of name " + subDef->to_string() 
+                + " found.\nFunction: findSubs()" << std::endl;
+            }  
+        }
+    }
+
+    void bindVertices() {
+        for (auto base : BASENAMES) {
+            base->collectIndexedDFs();
+            const auto& objects = base->getIndexedDFs();
+            for (const auto& [definedDF, writes] : objects) {
+                if (writes.kind == use) continue;
+                for (const auto& [usedDF, reads] : objects) {
+                    if (reads.kind == def) continue;
+                    for (const auto& writer : writes.sites) {
+                        if (writer.kind == use) continue;
+                        for (const auto& reader : reads.sites) {
+                            if (reader.kind == def) continue;
+                            const auto equality = BaseDFName::compareIndexedDFs(*definedDF, *usedDF,
+                                                                                writer.vertex, reader.vertex);
+                            if (equality != notEqual) {
+                                writer.vertex->bindTo(reader.vertex, reader.position, writer.position,
+                                                      definedDF, usedDF, equality);
                             }
                         }
                     }
-                    return foundCycles;
                 }
+            }
+        }
+    }
 
-            };
+    // this function compiles all information related to DF usage by CFs
+    // for each atomic CF it tells where exactly its input DFs were initialized
+    void dumpAtomicCFDF()
+    {
+        std::ofstream dfDump("DFDump.json");
+        dfDump << JsonReporter::DFDcreateDFDump(VERTICES) << std::endl;
+    }
 
+public:
+
+    // Check identifiers declared inside graph vertices.
+    void checkUnusedIdentifiers(){
+        for (auto vertex: VERTICES){
+            for (auto nameIdPair: vertex->getDeclaredInsideIdsMap()){
+                Identifier* identifier = nameIdPair.second;
+                if (auto baseName = dynamic_cast<BaseDFName*>(identifier)) {
+                    if (baseName->getData()->empty()) {
+                        JsonReporter::createSYN5_3(baseName);
+                    }
+                    continue;
+                }
+                if (auto alias = dynamic_cast<LetName*>(identifier)) {
+                    if (!alias->isReferenced()) {
+                        JsonReporter::createSYN5_2(alias);
+                    }
+                    continue;
+                }
+            }
+        }
+    }
+
+
+    // SYN5.4, SYN5.5
+    void checkUnusedCFs(){
+        for (auto cfDeclaration : CFDECLARATIONS){
+            if (!cfDeclaration.second->isUsed) {
+                if (cfDeclaration.second->type == importCF)
+                    JsonReporter::createSYN5_4(cfDeclaration.second);
+                else
+                    JsonReporter::createSYN5_5(cfDeclaration.second);
+            }
+        }
+    }
+
+
+    // this function uses breadth search to find cycles in DDG, as this indicates cyclic dependencies
+    // SEM3.2
+    void checkCyclicDependence(){
+        class VertexCycleDependence {
+        public:
+
+        std::vector<Vertex*> callstack;
+
+        VertexCycleDependence(std::vector<Vertex*> iCallstack) : callstack(iCallstack) {};
+
+        VertexCycleDependence(const VertexCycleDependence& iVCD) : callstack(iVCD.callstack) {};
+
+        bool operator<(const VertexCycleDependence& other) const { // todo check
+
+            if (this->callstack.size() < other.callstack.size()) {
+                return true;
+            } else if (this->callstack.size() > other.callstack.size()) {
+                return false;
+            } else { // check this stuff
+                int biggerTimes = 0;
+                for (auto thisElement : this->callstack) {
+                    bool found = false;
+                    for (auto otherElement : other.callstack) {
+                        if (thisElement == otherElement) {
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        return false;
+                    }
+                }
+                return false; //todo why
+            }
+        }
+
+        static std::set<VertexCycleDependence> DFS(Vertex* vertex, std::set<Vertex*> marked, std::vector<Vertex*> callstack) {
             std::set<VertexCycleDependence> foundCycles = {};
-
-            // now use DFS for every Vertex
-            for (auto vertex : VERTICES) {
-                for (auto additionalFoundCycle : VertexCycleDependence::DFS(vertex, {}, {})) {
-                    if (foundCycles.find(additionalFoundCycle) == foundCycles.end()) {
-                        foundCycles.insert(additionalFoundCycle);
-                    }
+            if (marked.find(vertex) != marked.end()) {
+                // already marked -> cycle found, i.e. find this vertex in a callstack and create a cycle
+                VertexCycleDependence newFoundCycle({});
+                // find last same vertex, i.e. beginning of the cycle
+                int lastSameVertex = -1;
+                for (int i = 0; i < callstack.size(); i++) {
+                    if (vertex == callstack[i])
+                        lastSameVertex = i;
+                }
+                // now create a cycle beginning from lastSameVertex up until the callstack end
+                for (int i = lastSameVertex; i < callstack.size(); i++) {
+                    newFoundCycle.callstack.push_back(callstack[i]);
+                }
+                foundCycles.insert(newFoundCycle);
+                return foundCycles;
+            }
+            callstack.push_back(vertex);
+            marked.insert(vertex);
+            for (auto nextBinding : vertex->getOutSet()) {
+                auto target = nextBinding->getPointerTo();
+                // Alias-forwarding sites describe participation, not execution dependencies.
+                if (nextBinding->getEquality() != definitelyEqual ||
+                    vertex->getVertexType() == subVF || vertex->getVertexType() == letVF ||
+                    target->getVertexType() == subVF || target->getVertexType() == letVF) continue;
+                for (auto cycle : DFS(target, marked, callstack)) {
+                    foundCycles.insert(cycle);
                 }
             }
+            return foundCycles;
+        }
+        };
 
-            for (auto cycle : foundCycles) {
-                REPORTS.push_back(JsonReporter::createSEM3_2(cycle.callstack));
+        std::set<VertexCycleDependence> foundCycles = {};
+
+        // now use DFS for every Vertex
+        for (auto vertex : VERTICES) {
+            for (auto additionalFoundCycle : VertexCycleDependence::DFS(vertex, {}, {})) {
+                if (foundCycles.find(additionalFoundCycle) == foundCycles.end()) {
+                    foundCycles.insert(additionalFoundCycle);
+                }
             }
         }
 
-        //todo rename codes
-        // this function goes through BASENAMES and finds few types of errors:
-        // 1. multiple DF initialization (03)
-        // 2. using uninitialized DFs (05)
-        // 3. unused DF (10)
-        void checkBaseNameSet(){
-
-            for (BaseDFName* bn: BASENAMES){
-                auto bnMap = bn->getMap();
-                for (auto sizeAndUseDefs: bnMap){
-
-                    int size = sizeAndUseDefs.first;
-                    std::vector<Vertex*> uses = *(sizeAndUseDefs.second.first);
-                    std::vector<Vertex*> defs = *(sizeAndUseDefs.second.second);
-
-                    // multiple initialization of a DF
-                    if (size == 0){ // simple DFs
-                        if (defs.size() > 1){
-                            /*std::string report = "ERROR: multiple initialization of a DF " + bn->getName() + " in lines:\n";
-                            for (auto def: defs){
-                                report += (std::to_string(def->getLine()) + " ");
-                            }
-                            report += "\n";
-                            errorReports.push_back(report);*/
-                            // error code: 03
-                            // details: df
-                            //todo callstacks
-                            /*REPORTS.push_back(JsonReporter::createSEM2_1(
-                                bn
-                            ));*/
-                        }
-                    } else { // indexed DFs
-                        //TODO add warnings?
-                        // proper implementation requires expressions parsing
-                    }
-
-                    // unused DF 1
-                    if (uses.size() == 0){
-                        /*std::string report = "ERROR: unused DF " + bn->getName() + " with " + std::to_string(size) + " indices\n";
-                        errorReports.push_back(report);*/
-                        // error code: 10
-                        // details: df
-                        //todo callstacks
-                        /*REPORTS.push_back(JsonReporter::createSEM4(
-                            bn
-                        ));*/
-                    } else {
-                        // using uninitialized DFs
-                        if (defs.size() == 0){
-                            /*std::string report = "ERROR: using uninitialized DF " + bn->getName() + " with " + std::to_string(size) +
-                            " indices at lines:\n";
-                            for (auto use: uses){
-                                report += (std::to_string(use->getLine()) + " ");
-                            }
-                            report += "\n";
-                            errorReports.push_back(report);*/
-                            // error code: 05
-                            // details: df
-                            //todo callstacks
-                            /*REPORTS.push_back(JsonReporter::createSEM3_1(
-                                bn
-                            ));*/
-                        }
-                    }
-
-                }
-                // unused DF 2
-                if (bnMap.size() == 0){
-                    // error code: 10
-                    // details: df
-                    //todo callstacks
-                    /*REPORTS.push_back(JsonReporter::createSEM4(
-                        bn
-                    ));*/
-                }
-            }
-
+        for (auto cycle : foundCycles) {
+            JsonReporter::createSEM3_2(cycle.callstack);
         }
+    }
 
-        void checkConstantConditions(){
-            for (auto vertex: VERTICES){
-                if (vertex->getVertexType() == ifVF){
-                    IfVertex* ifVertex = dynamic_cast<IfVertex*>(vertex);
-                    Expression conditionConstant = ifVertex->getConditionExpr()->getAsConstant();
-                    if (conditionConstant.getExpressionType() != noneNode){
-                        switch(conditionConstant.getExpressionType()){
-                            case realNode: {
-                                if (std::stod(conditionConstant.getConstant()) == 0){
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        false,
-                                        ifVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        ifVertex->getLine(),
-                                        "if"
-                                    ));
-                                } else {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        true,
-                                        ifVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        ifVertex->getLine(),
-                                        "if"
-                                    ));
-                                }
-                                continue;
-                            }
-                            case intNode: {
-                                std::string conditionConstantString = conditionConstant.getConstant();
-                                if (std::stoi(conditionConstantString) == 0) {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        false,
-                                        ifVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        ifVertex->getLine(),
-                                        "if"
-                                    ));
-                                } else {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        true,
-                                        ifVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        ifVertex->getLine(),
-                                        "if"
-                                    ));
-                                }
-                                continue;
-                            }
-                            default:
-                                std::cout << "INTERNAL ERROR: checkConstantConditions reached default at if" << std::endl;
-                        }
-                    }
+
+    //todo rename codes
+    // this function goes through BASENAMES and finds few types of errors:
+    // 1. multiple DF initialization (03)
+    // 2. using uninitialized DFs (05)
+    // 3. unused DF (10)
+    void checkBaseNameSet(){
+
+        for (BaseDFName* bn: BASENAMES){
+            auto baseNameData = bn->getData();
+            for (auto baseNameSize : baseNameData->getAllSizes()){
+
+                std::vector<std::pair<Vertex*, int>>* pUses = baseNameData->getUseVectorByIndicesSize(baseNameSize);
+                std::vector<std::pair<Vertex*, int>>* pDefs = baseNameData->getDefVectorByIndicesSize(baseNameSize);
+
+                if (baseNameSize == 0 && pDefs && pDefs->size() > 1) {
+                    JsonReporter::createSEM2_1(bn, *pDefs);
                 }
 
-                if (vertex->getVertexType() == whileVF){
-                    WhileVertex* whileVertex = dynamic_cast<WhileVertex*>(vertex);
-                    Expression conditionConstant = whileVertex->getConditionExpr()->getAsConstant();
-                    if (conditionConstant.getExpressionType() != noneNode){
-                        switch(conditionConstant.getExpressionType()){
-                            case realNode:
-                                if (std::stod(conditionConstant.getConstant()) == 0) {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        false,
-                                        whileVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        whileVertex->getLine(),
-                                        "while"
-                                    ));
-                                } else {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        true,
-                                        whileVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        whileVertex->getLine(),
-                                        "while"
-                                    ));
-                                }
-                                continue;
-                            case intNode: {
-                                std::string conditionConstantString = conditionConstant.getConstant();
-                                if (std::stoi(conditionConstantString) == 0) {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        false,
-                                        whileVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        whileVertex->getLine(),
-                                        "while"
-                                    ));
-                                } else {
-                                    REPORTS.push_back(JsonReporter::createSEM5(
-                                        true,
-                                        whileVertex->getConditionExpr()->getASTExpr()->to_string(),
-                                        fileName,
-                                        whileVertex->getLine(),
-                                        "while"
-                                    ));
-                                }
-                                continue;
-                            }
-                            default:
-                                std::cout << "INTERNAL ERROR: checkConstantConditions reached default at while" << std::endl;
-                        }
+                if (!pUses || pUses->empty()) {
+                    if (pDefs && !pDefs->empty()) {
+                        JsonReporter::createSEM4(bn, baseNameSize);
+                    }
+                } else if (baseNameSize == 0 && (!pDefs || pDefs->empty())) {
+                    for (const auto& use : *pUses) {
+                        JsonReporter::createSEM3_1(bn, use.first);
                     }
                 }
 
             }
         }
+    }
 
-        // this function accepts list of errors to find and tries to find them in the created graph and BASENAMES
-        void findErrors(){
 
-            std::cout << "\ncheckBaseNameSet started\n" << std::endl;
-            checkBaseNameSet();
-            std::cout << "\ncheckBaseNameSet finished\n" << std::endl;
+    void checkConstantConditions(){
+        for (auto vertex: VERTICES){
+            if (vertex->getVertexType() == ifVF){
+                IfVertex* ifVertex = dynamic_cast<IfVertex*>(vertex);
+                Expression conditionConstant = ifVertex->getConditionExpr()->getAsConstant();
+                if (conditionConstant.getExpressionType() != noneNode){
+                    switch(conditionConstant.getExpressionType()){
+                        case realNode: {
+                            if (std::stod(conditionConstant.getConstant()) == 0){
+                                JsonReporter::createSEM5(
+                                    false,
+                                    ifVertex->getConditionExpr()->getASTExpr()->to_string(),
+                                    _fileName,
+                                    ifVertex->getLine(),
+                                    "if"
+                                );
+                            } else {
+                                JsonReporter::createSEM5(
+                                    true,
+                                    ifVertex->getConditionExpr()->getASTExpr()->to_string(),
+                                    _fileName,
+                                    ifVertex->getLine(),
+                                    "if"
+                                );
+                            }
+                            continue;
+                        }
+                        case intNode: {
+                            std::string conditionConstantString = conditionConstant.getConstant();
+                            JsonReporter::createSEM5(
+                                std::stoi(conditionConstantString) != 0,
+                                ifVertex->getConditionExpr()->getASTExpr()->to_string(),
+                                _fileName,
+                                ifVertex->getLine(),
+                                "if"
+                            );
+                            continue;
+                        }
+                        default:
+                            std::cout << "INTERNAL ERROR: checkConstantConditions reached default at if" << std::endl;
+                    }
+                }
+            }
 
-            std::cout << "\ncheckConstantConditions started\n" << std::endl;
-            checkConstantConditions();
-            std::cout << "\ncheckConstantConditions finished\n" << std::endl;
+            if (vertex->getVertexType() == whileVF){
+                WhileVertex* whileVertex = dynamic_cast<WhileVertex*>(vertex);
+                Expression conditionConstant = whileVertex->getConditionExpr()->getAsConstant();
+                if (conditionConstant.getExpressionType() != noneNode){
+                    switch(conditionConstant.getExpressionType()){
+                        case realNode: {
+                            JsonReporter::createSEM5(
+                                std::stod(conditionConstant.getConstant()) != 0,
+                                whileVertex->getConditionExpr()->getASTExpr()->to_string(),
+                                _fileName,
+                                whileVertex->getLine(),
+                                "while"
+                            );
+                            continue;
+                        }
+                        case intNode: {
+                            std::string conditionConstantString = conditionConstant.getConstant();
+                            JsonReporter::createSEM5(
+                                std::stoi(conditionConstantString) != 0,
+                                whileVertex->getConditionExpr()->getASTExpr()->to_string(),
+                                _fileName,
+                                whileVertex->getLine(),
+                                "while"
+                            );
+                            continue;
+                        }
+                        default:
+                            std::cout << "INTERNAL ERROR: checkConstantConditions reached default at while" << std::endl;
+                    }
+                }
+            }
+        }
+    }
 
-            std::cout << "\ncheckUnusedIdentifiers started\n" << std::endl;
-            checkUnusedIdentifiers();
-            std::cout << "\ncheckUnusedIdentifiers finished\n" << std::endl;
+    
+    // this function accepts list of errors to find and tries to find them in the created graph and BASENAMES
+    void findErrors(){
+        std::cout << "\ncheckBaseNameSet started\n" << std::endl;
+        checkBaseNameSet();
+        std::cout << "\ncheckBaseNameSet finished\n" << std::endl;
 
-            std::cout << "\ncheckUnusedCFs started\n" << std::endl;
-            checkUnusedCFs();
-            std::cout << "\ncheckUnusedCFs finished\n" << std::endl;
+        std::cout << "\ncheckConstantConditions started\n" << std::endl;
+        checkConstantConditions();
+        std::cout << "\ncheckConstantConditions finished\n" << std::endl;
 
-            std::cout << "\ncheckCyclicDependence started\n" << std::endl;
-            checkCyclicDependence();
-            std::cout << "\ncheckCyclicDependence finished\n" << std::endl;
+        std::cout << "\ncheckUnusedIdentifiers started\n" << std::endl;
+        checkUnusedIdentifiers();
+        std::cout << "\ncheckUnusedIdentifiers finished\n" << std::endl;
 
+        std::cout << "\ncheckUnusedCFs started\n" << std::endl;
+        checkUnusedCFs();
+        std::cout << "\ncheckUnusedCFs finished\n" << std::endl;
+
+        std::cout << "\ncheckCyclicDependence started\n" << std::endl;
+        checkCyclicDependence();
+        std::cout << "\ncheckCyclicDependence finished\n" << std::endl;
+    }
+
+
+    void writeReports() {
+        const auto& reports = JsonReporter::REPORTS;
+        if (reports.empty()) {
+            *_outputTarget << "\nNo errors found\n" << std::endl;
+        }
+        for (const auto& report : reports) {
+            *_outputTarget << report << std::endl;
         }
 
-        DDG(ast* astObjectIn, std::ostream* outputTarget, std::string fileName){
+        const char* path = "./reporter/found_errors.json";
+        std::ifstream input(path);
+        if (input && reports.empty()) return;
+        std::string existing((std::istreambuf_iterator<char>(input)), {});
+        input.close();
 
-            auto graphBuildStart = std::chrono::steady_clock::now();
-            auto graphBuildStartSystem = std::chrono::system_clock::now();
+        // Other ADAPT analyzers may already have written a JSON array.
+        const auto last = existing.find_last_not_of(" \t\n\r");
+        std::string output = JsonReporter::createArray(reports);
+        if (last != std::string::npos && existing[last] == ']') {
+            existing.resize(last);
+            const auto previous = existing.find_last_not_of(" \t\n\r");
+            if (previous != std::string::npos && existing[previous] != '[') {
+                output = existing + "," + output.substr(1);
+            }
+        }
+        std::ofstream(path) << output;
+    }
 
-            this->fileName = fileName;
+    DDG(ast* astObjectIn, std::ostream* outputTarget, std::string fileName){
+        auto graphBuildStart = std::chrono::steady_clock::now();
+        auto graphBuildStartSystem = std::chrono::system_clock::now();
 
-            this->astobj = astObjectIn;
+        _fileName = fileName;
+        _outputTarget = outputTarget;
+        _astobj = astObjectIn;
 
-            // 1. find use- and def- atomic CFs
+        std::cout << "\n============ Creating DDG ============" << std::endl;
 
-            std::cout << "\n============ Creating DDG ============" << std::endl;
+        // 1. find use- and def- atomic CFs
+        findSubs();
 
-            this->findSubs(astobj);
-
-            // 2. create all the vertices
-            auto mainDeclaration = CFDECLARATIONS.find("main");
-            if (mainDeclaration != CFDECLARATIONS.end()) {
-                CFDECLARATIONS.find("main")->second->isUsed = true;
-                SubVertex* mainVertex = new SubVertex("main", nullptr, subVF, 1, mainDeclaration->second->line, fileName, mainDeclaration->second->cfBlock, nullptr, mainDeclaration->second, {}, {}, {}, mainDeclaration->second->declaredArgs);
-                //VERTICES.push_back(mainVertex);
-                std::cout << "Created a [MAIN] vertex: " << mainVertex << std::endl;
-                std::cout << "Initializing [MAIN] vertex" << std::endl;
-                if (mainVertex->initializeVertex()) {
-                    VERTICES.push_back(mainVertex);
-                } else {
-                    std::cout << "INTERNAL ERROR: not able to initialize [MAIN] vertex" << std::endl;
-                }
-                
+        // 2. create all the vertices
+        auto mainDeclaration = CFDECLARATIONS.find("main");
+        if (mainDeclaration != CFDECLARATIONS.end() && mainDeclaration->second->type == subCF) {
+            mainDeclaration->second->isUsed = true;
+            SubVertex* mainVertex = new SubVertex("main", nullptr, subVF, 1, mainDeclaration->second->line, fileName, mainDeclaration->second->cfBlock, nullptr, mainDeclaration->second, {}, {}, {}, mainDeclaration->second->declaredArgs);
+            std::cout << "Created a [MAIN] vertex: " << mainVertex << std::endl;
+            std::cout << "Initializing [MAIN] vertex" << std::endl;
+            if (mainVertex->initializeVertex()) {
+                VERTICES.push_back(mainVertex);
             } else {
-                REPORTS.push_back(JsonReporter::createSYN7());
-                std::cout << "INTERNAL ERROR: No main found" << std::endl;
-                for (auto r: REPORTS){
-                    *outputTarget << r << std::endl;//todo does not work as a part of the ADAPT
-                }
-                return;
+                std::cout << "INTERNAL ERROR: not able to initialize [MAIN] vertex" << std::endl;
             }
+        } else {
+            JsonReporter::createSYN7();
+            dumpAtomicCFDF();
+            writeReports();
+            return;
+        }
 
-            // 3. bind vertices to eachother
-            bindVertices();
+        // 3. bind vertices to eachother
+        bindVertices();
 
-            auto graphBuildEnd = std::chrono::steady_clock::now();
-            auto graphBuildEndSystem = std::chrono::system_clock::now();
+        auto graphBuildEnd = std::chrono::steady_clock::now();
+        auto graphBuildEndSystem = std::chrono::system_clock::now();
 
-            auto graphBuildTotal = std::chrono::duration_cast<ns>(graphBuildEnd - graphBuildStart).count();
-            auto graphBuildTotalSystem = std::chrono::duration_cast<ns>(graphBuildEndSystem - graphBuildStartSystem).count();
+        auto graphBuildTotal = std::chrono::duration_cast<ns>(graphBuildEnd - graphBuildStart).count();
+        auto graphBuildTotalSystem = std::chrono::duration_cast<ns>(graphBuildEndSystem - graphBuildStartSystem).count();
 
-            *outputTarget << "Total vertices: " << VERTICES.size() << std::endl << std::endl; 
-            for (Vertex* vertex : VERTICES){
-                vertex->printInfo(outputTarget);
+        *outputTarget << "Total vertices: " << VERTICES.size() << std::endl << std::endl; 
+        for (Vertex* vertex : VERTICES){
+            vertex->printInfo(outputTarget);
+            *outputTarget << std::endl;
+        }
+
+        *outputTarget << "BaseDFNames:" << std::endl;
+        for (BaseDFName* bn: BASENAMES){
+            *outputTarget << std::endl;
+            *outputTarget << "Name: " << bn->getName() << std::endl;
+            *outputTarget << "Declared in function call at line: " << bn->getLine() << std::endl;
+            auto baseNameData = bn->getData();
+            for (auto baseNameSize : baseNameData->getAllSizes()){
+
+                *outputTarget << "Size: " << baseNameSize << std::endl;
+
+                std::vector<std::pair<Vertex*, int>>* pUses = baseNameData->getUseVectorByIndicesSize(baseNameSize);
+                *outputTarget << "Uses: ";
+                if (pUses)
+                    for (auto u: *pUses){
+                        *outputTarget << u.first << " at pos " << u.second << " ";
+                    }
+                *outputTarget << std::endl;
+
+                std::vector<std::pair<Vertex*, int>>* pDefs = baseNameData->getDefVectorByIndicesSize(baseNameSize);
+                *outputTarget << "Defs: ";
+                if (pDefs)
+                    for (auto d: *pDefs){
+                        *outputTarget << d.first << " at pos " << d.second << " ";
+                    }
                 *outputTarget << std::endl;
             }
-
-            *outputTarget << "BaseDFNames:" << std::endl;
-            for (BaseDFName* bn: BASENAMES){
-                *outputTarget << std::endl;
-                *outputTarget << "Name: " << bn->getName() << std::endl;
-                *outputTarget << "Declared in function call at line: " << bn->getLine() << std::endl;
-                auto map = bn->getMap(); // 1 = use, 2 = def
-                for (auto m: map){
-                    *outputTarget << "Size: " << m.first << std::endl;
-                    std::pair<std::vector<Vertex*>*, std::vector<Vertex*>*> pair = m.second;
-                    *outputTarget << "Uses: ";
-                    for (auto u: *(pair.first)){
-                        *outputTarget << u << " ";
-                    }
-                    *outputTarget << std::endl;
-                    *outputTarget << "Defs: ";
-                    for (auto d: *(pair.second)){
-                        *outputTarget << d << " ";
-                    }
-                    *outputTarget << std::endl;
-                }
-            }
-
-            *outputTarget << "\n============ Created DDG =============" << std::endl;
-
-            // 4. search for errors
-
-            *outputTarget << "\n======== Searching for errors ========\n" << std::endl;
-
-            auto errorsFindStart = std::chrono::steady_clock::now();
-            auto errorsFindStartSystem = std::chrono::system_clock::now();
-
-            findErrors();
-
-            auto errorsFindEnd = std::chrono::steady_clock::now();
-            auto errorsFindEndSystem = std::chrono::system_clock::now();
-            auto errorsFindTotal = std::chrono::duration_cast<ns>(errorsFindEnd - errorsFindStart).count();
-            auto errorsFindTotalSystem = std::chrono::duration_cast<ns>(errorsFindEndSystem - errorsFindStartSystem).count();
-
-            if (REPORTS.size() == 0){
-                *outputTarget << "\nNo errors found\n" << std::endl;
-            } else {
-                for (auto r: REPORTS){
-                    *outputTarget << r << std::endl;
-                }
-            }
-
-            *outputTarget << "\nTime to find errors: " << (double)errorsFindTotal / 1000000000 << " seconds" << std::endl;
-            *outputTarget << "\nTime to find errors (system): " << (double)errorsFindTotalSystem / 1000000000 << " seconds" << std::endl;
-
-            *outputTarget << "\nTime to build DDG: " << (double)graphBuildTotal / 1000000000 << " seconds" << std::endl;
-            *outputTarget << "\nTime to build DDG (system): " << (double)graphBuildTotalSystem / 1000000000 << " seconds" << std::endl;
-
-            // launch.sh (local)
-            //std::string jsonOutputPath = "../reporter/found_errors.json";
-            // run.sh (adapt)
-            std::string jsonOutputPath = "./reporter/found_errors.json";
-
-            std::ifstream inFile(jsonOutputPath);
-
-            if (inFile.good()){ // file already exists
-
-                if (REPORTS.size() != 0){ // DeGSA found some errors
-                    std::ifstream t(jsonOutputPath);
-                    std::string existingReports(
-                        (std::istreambuf_iterator<char>(t)),
-                        std::istreambuf_iterator<char>()
-                    );
-
-                    std::ofstream outFile(jsonOutputPath);
-                    std::string newReports = JsonReporter::createArray(REPORTS);
-                    if (existingReports.size() < 10){ // no objects present; todo change this
-                        outFile << newReports;
-                    } else {
-                        existingReports.pop_back();
-                        newReports[0] = ',';
-                        outFile << existingReports << newReports;
-                    }
-                    outFile.close();
-                } // else we don't change existing file
-                
-            } else { // file does not exist
-                inFile.close();
-                std::ofstream outFile(jsonOutputPath);
-                outFile << JsonReporter::createArray(REPORTS);
-                outFile.close();
-            }
-
         }
 
+        dumpAtomicCFDF();
+
+        *outputTarget << "\nIndexed DF registry\n";
+        for (auto base : BASENAMES) base->printIndexedDFs(*outputTarget);
+
+        *outputTarget << "\n============ Created DDG =============" << std::endl;
+
+        // 4. search for errors
+
+        *outputTarget << "\n======== Searching for errors ========\n" << std::endl;
+
+        auto errorsFindStart = std::chrono::steady_clock::now();
+        auto errorsFindStartSystem = std::chrono::system_clock::now();
+
+        findErrors();
+
+        auto errorsFindEnd = std::chrono::steady_clock::now();
+        auto errorsFindEndSystem = std::chrono::system_clock::now();
+        auto errorsFindTotal = std::chrono::duration_cast<ns>(errorsFindEnd - errorsFindStart).count();
+        auto errorsFindTotalSystem = std::chrono::duration_cast<ns>(errorsFindEndSystem - errorsFindStartSystem).count();
+
+        writeReports();
+
+        *outputTarget << "\nTime to find errors: " << (double)errorsFindTotal / 1000000000 << " seconds" << std::endl;
+        *outputTarget << "\nTime to find errors (system): " << (double)errorsFindTotalSystem / 1000000000 << " seconds" << std::endl;
+
+        *outputTarget << "\nTime to build DDG: " << (double)graphBuildTotal / 1000000000 << " seconds" << std::endl;
+        *outputTarget << "\nTime to build DDG (system): " << (double)graphBuildTotalSystem / 1000000000 << " seconds" << std::endl;
+    }
 };

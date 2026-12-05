@@ -1,0 +1,11 @@
+// No semantic errors expected.
+// The ordering depends on the unknown inputs.
+import c_print_int(int) as print;
+import c_init_int(int, name) as init;
+
+sub main(int first, int second) {
+    df x;
+    init(first, x);
+    init(second, x[0]);
+    if (x[0] > x) { print(x); }
+}

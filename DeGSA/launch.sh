@@ -1,21 +1,48 @@
 #!/bin/bash
-rm debug_launch_degsa_output.txt
 
-bison -d ../parser/grammar.ypp
-flex ../parser/lexics.l
+degsa_project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 
-python3 ../parser/pp.py luna/launchable/source.fa -o prepr.fa
-g++ lex.yy.c -c -o lex.yy.o
-g++ grammar.tab.cpp -c -o grammar.tab.o
-g++ -std=gnu++0x src/main.cpp -O2 -c -o degsa.o
-g++ Exprtk/exprtk.o lex.yy.o grammar.tab.o degsa.o -o degsa.out
-./degsa.out prepr.fa luna/launchable/source.fa
+build_degsa() {
+    make -C "$degsa_project_dir"
+}
 
-rm grammar.tab.cpp
-rm grammar.tab.hpp
-rm degsa.o
-rm grammar.tab.o
-rm lex.yy.o
-rm lex.yy.c
-rm prepr.fa
-rm degsa.out
+run_degsa() {
+    ADAPT_HOME="$degsa_project_dir" "$degsa_project_dir/bin/adapt" --run degsa --no-cleanup "$1"
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+    return 0
+fi
+
+if [ -z "$1" ]; then
+    echo "launch error: no source file path provided"
+    exit 1
+fi
+
+INITIAL_DIR=$(pwd)
+SRC_FILE_PATH="$1"
+SRC_DIR_PATH=$(dirname "$1")
+
+cd ..
+
+echo -e "\nCompiling...\n"
+
+build_degsa || exit 1
+
+echo -e "\nCompilation finished! Running...\n"
+
+run_degsa "$1" || exit 1
+
+echo -e "Running finished!\nSee adapt_degsa_output.txt for additional info\n"
+
+cd "$SRC_DIR_PATH"
+
+rm -rf ".BiLangIR"
+rm -rf ".luna-build"
+rm -rf ".mc-analyzer"
+rm -rf ".prolog-analyzer"
+
+mv ".adapt/adapt_degsa_output.txt" "$INITIAL_DIR"
+mv ".adapt/DFDump.json" "$INITIAL_DIR"
+
+rm -rf ".adapt"

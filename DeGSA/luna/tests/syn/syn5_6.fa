@@ -1,3 +1,4 @@
+// SYN5.6
 import printint(int) as print;
 sub foo(int a) {
     print(1);

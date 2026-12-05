@@ -1,0 +1,17 @@
+// No semantic errors expected.
+// The completion token is attached to the atomic initializer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, done, stop;
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                init(1, row[k * k + 1]) >> (done);
+                if done { print(row[k * k + 1]); }
+            }
+        }
+    }
+    print(stop);
+}

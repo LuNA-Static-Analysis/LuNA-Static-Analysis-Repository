@@ -1,0 +1,17 @@
+// No semantic errors expected.
+// The scalar call supplies the placement parameter.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    fill(x) @ { nfparam node => 0; };
+    print(x);
+}
+
+sub fill(name dst) {
+    init(1, dst);
+} @ {
+    nfparam node;
+    locator_cyclic dst => node;
+}

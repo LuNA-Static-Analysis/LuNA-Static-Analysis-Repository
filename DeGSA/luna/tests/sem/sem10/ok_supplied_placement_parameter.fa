@@ -1,0 +1,17 @@
+// No semantic errors expected.
+// fill uses node for placement and the caller supplies it.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    fill(x[1]) @ { nfparam node => 0; };
+    print(x[1]);
+}
+
+sub fill(name slot) {
+    init(5, slot);
+} @ {
+    nfparam node;
+    locator_cyclic slot => node;
+}

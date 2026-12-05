@@ -1,0 +1,10 @@
+// No semantic errors expected.
+// Each consumed index has a writer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    for i = 0..4 { init(i, a[1][i]); }
+    for j = 0..4 { print(a[1][j]); }
+}

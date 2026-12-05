@@ -1,0 +1,22 @@
+// SEM5
+// The two comparisons cover every ordering of the same indexed value and scalar.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int limit) {
+    df grid;
+    init(1, grid[3][5]);
+    for i = 0..4 {
+        if (i >= 2) {
+            if (i <= 2) {
+                let row = grid[i + 1] {
+                    check(row[2 * i + 1], limit);
+                }
+            }
+        }
+    }
+}
+
+sub check(int v, int limit) {
+    if (v > limit || v <= limit) { print(v); }
+}

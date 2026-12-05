@@ -1,0 +1,23 @@
+// No semantic errors expected.
+// Only k = 2 reaches the second write, at [3][6]. The first is at [3][5].
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    init(7, grid[3][5]);
+    print(grid[3][5]);
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                fill(row[k * k + 1 + 1]);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub fill(name dst) {
+    init(8, dst);
+    print(dst);
+}

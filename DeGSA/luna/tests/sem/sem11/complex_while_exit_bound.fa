@@ -1,0 +1,17 @@
+// No semantic errors expected.
+// With two nodes both placement rules select node 1 for the same address.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    init(7, grid[3][5]) @ { locator_cyclic grid[p][q] => 1; };
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                print(row[k * k + 1]) @ { locator_cyclic row[q] => 1; };
+            }
+        }
+    }
+    print(stop);
+}

@@ -1,0 +1,10 @@
+// SEM3.6
+// The producer deletes a[1] and the consumer reads a[1].
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    init(1, a[1]) @ { delete a[1]; };
+    print(a[1]);
+}

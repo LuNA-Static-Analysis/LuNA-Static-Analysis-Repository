@@ -1,0 +1,15 @@
+// No semantic errors expected.
+// The recursion stops at zero.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    init(3, a[0]);
+    again(a[0]);
+}
+
+sub again(int v) {
+    print(v);
+    if (v > 0) { again(v - 1); }
+}

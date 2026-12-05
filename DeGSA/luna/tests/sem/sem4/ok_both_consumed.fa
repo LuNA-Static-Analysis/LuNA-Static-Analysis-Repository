@@ -1,0 +1,11 @@
+// No semantic errors expected.
+// Both initialized cells are read.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df row;
+    for i = 0..1 { init(i, row[i]); }
+    print(row[0]);
+    print(row[1]);
+}

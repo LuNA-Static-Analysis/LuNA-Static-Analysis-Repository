@@ -1,0 +1,16 @@
+// SEM6
+// The argument ranges from 1 to 2. The condition is always true.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    for i = 1..2 {
+        init(i, a[i]);
+        show(i, a[i]);
+    }
+}
+
+sub show(int n, int v) {
+    if (n <= 2) { print(v); }
+}

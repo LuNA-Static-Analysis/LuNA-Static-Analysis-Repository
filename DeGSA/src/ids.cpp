@@ -1,5 +1,6 @@
 #include "ids.hpp"
 #include "json_reporter.cpp"
+#include "index_comparison.hpp"
 
 //todo check if this is true
 int Identifier::getLine() const{
@@ -17,78 +18,124 @@ void Identifier::calculateValueType(){
         m_valueType = nonCalculatable;
 }
 
-void BaseDFName::markAsUse(Vertex* vertex, int size){
-    m_useSet.insert(vertex);
-
+void BaseDFName::markAsUse(Vertex* vertex, int position, int size, AccessContext context){
     std::cout << "Base DF name " << m_name << " is being marked as used" << std::endl;
-
-    auto maybePair = _sizeToUseDefVectors.find(size);
-    if (maybePair != _sizeToUseDefVectors.end()){ // found this IDF being used or defined already
-        auto maybeUseVector = maybePair->second.first;
-        if (maybeUseVector == nullptr) // check if it was defined and create new vector if not
-            maybeUseVector = new std::vector<Vertex*>;
-        // then add this vertex as use
-        maybeUseVector->push_back(vertex);
-    } else { // create new pair and a new vector
-        _sizeToUseDefVectors.insert( { size, { new std::vector<Vertex*>(), new std::vector<Vertex*>() } } );
-        _sizeToUseDefVectors.find(size)->second.first->push_back(vertex);
-    }
+    recordIndexRole(size, vertex, position, context.isInsideIndex);
+    _data.addUse(vertex, size, position);
 }
 
-void BaseDFName::markAsDef(Vertex* vertex, int size){
-    m_defSet.insert(vertex);
-
+void BaseDFName::markAsDef(Vertex* vertex, int position, int size, AccessContext context){
     std::cout << "Base DF name " << m_name << " is being marked as defined" << std::endl;
+    _data.addDef(vertex, size, position);
+}
 
-    auto maybePair = _sizeToUseDefVectors.find(size);
-    if (maybePair != _sizeToUseDefVectors.end()){ // found this IDF being used or defined already
-        auto maybeDefVector = maybePair->second.second;
-        if (maybeDefVector == nullptr) // check if it was defined and create new vector if not
-            maybeDefVector = new std::vector<Vertex*>;
-        // then add this vertex as def
-        maybeDefVector->push_back(vertex);
-    } else { // create new pair and a new vector
-        _sizeToUseDefVectors.insert( { size, { new std::vector<Vertex*>(), new std::vector<Vertex*>() } } );
-        _sizeToUseDefVectors.find(size)->second.second->push_back(vertex);
+void BaseDFName::collectIndexedDFs() {
+    indexedDFs.clear();
+    for (auto df : candidates) {
+        if (!df->accesses.sites.empty()) indexedDFs.emplace(df, df->accesses);
     }
 }
 
-void IndexedDFName::markAsUse(Vertex* currentVertex, int size){
-    m_useSet.insert(currentVertex);
+void BaseDFName::printIndexedDFs(std::ostream& output) const {
+    output << "Base " << m_name << " (declared at line " << _line << "): "
+           << indexedDFs.size() << " object(s)\n";
+    for (const auto& [df, access] : indexedDFs) {
+        output << "  " << df << " " << m_name;
+        for (auto index : df->_expressionsVector) {
+            output << "[" << index->getASTExpr()->to_string() << "]";
+        }
+        output << " ";
+        if (access.kind == useAndDef) output << "used and defined";
+        else output << (access.kind == use ? "used" : "defined");
+        output << '\n';
+        for (const auto& site : access.sites) {
+            output << "    " << (site.kind == useAndDef ? "used and defined" : site.kind == use ? "used" : "defined")
+                   << " at vertex " << site.vertex << " (" << site.vertex->getName()
+                   << ", line " << site.vertex->getLine() << "), position " << site.position << '\n';
+        }
+    }
+}
 
+void IndexedDFName::recordSite(AccessSite site, UseDef kind) {
+    if (accesses.sites.empty()) accesses.kind = kind;
+    else if (accesses.kind != kind) accesses.kind = useAndDef;
+    for (auto& existing : accesses.sites) {
+        if (existing.vertex == site.vertex && existing.position == site.position) {
+            if (existing.kind != kind) existing.kind = useAndDef;
+            return;
+        }
+    }
+    accesses.sites.push_back({site.vertex, site.position, kind});
+}
+
+IndexedDFName* IndexedDFName::resolveAccess() {
+    if (dynamic_cast<BaseDFName*>(_base)) return this;
+    if (resolvedAccess) return resolvedAccess.get();
+
+    // Collect the index groups from the access back to its declaration.
+    std::vector<IndexedDFName*> groups{this};
+    Identifier* root = _base;
+    while (root && root->getReference()) {
+        root = root->getReference()->getAsIdentifier();
+        if (auto indexed = dynamic_cast<IndexedDFName*>(root)) {
+            groups.push_back(indexed);
+            root = indexed->_base;
+        }
+    }
+    auto base = dynamic_cast<BaseDFName*>(root);
+    if (!base) return nullptr;
+    std::vector<Expression*> indices;
+    for (auto it = groups.rbegin(); it != groups.rend(); ++it) {
+        const auto& group = (*it)->_expressionsVector;
+        indices.insert(indices.end(), group.begin(), group.end());
+    }
+    resolvedAccess = std::make_unique<IndexedDFName>(base->getName(), m_vertex, base, std::move(indices));
+    return resolvedAccess.get();
+}
+
+void IndexedDFName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
+    if (size == 0) context.resolved = resolveAccess();
+    if (context.resolved && dynamic_cast<BaseDFName*>(_base)) {
+        context.resolved->recordSite({currentVertex, position}, use);
+        for (auto site = context.forwarded; site; site = site->parent)
+            context.resolved->recordSite(site->site, use);
+    }
     std::cout << "Indexed DF name " << m_name << " of size " << _expressionsVector.size() << " is being marked as used" << std::endl;
     for (auto exp: _expressionsVector){
         if (exp == nullptr){
             std::cout << "INTERNAL ERROR: encountered nullptr Expression at IndexedDFName.markAsUse()" << std::endl;
         } else {
-            exp->markAsUse(currentVertex, 0);
+            exp->markAsUse(currentVertex, position, 0, {context.forwarded, nullptr, true}); // zero because these are expressions inside indices, they do not stack indices count from the parent
         }
     }
     if (_base != nullptr)
-        _base->markAsUse(currentVertex, size + _expressionsVector.size());
+        _base->markAsUse(currentVertex, position, size + _expressionsVector.size(), context);
     else
         std::cout << "INTERNAL ERROR: markAsDef encountered nullptr base of an IndexedDF" << std::endl;
 }
 
-void IndexedDFName::markAsDef(Vertex* currentVertex, int size){
-    m_defSet.insert(currentVertex);
-
+void IndexedDFName::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
+    if (size == 0) context.resolved = resolveAccess();
+    if (context.resolved && dynamic_cast<BaseDFName*>(_base)) {
+        context.resolved->recordSite({currentVertex, position}, def);
+        for (auto site = context.forwarded; site; site = site->parent)
+            context.resolved->recordSite(site->site, def);
+    }
     std::cout << "Indexed DF name " << m_name << " of size " << _expressionsVector.size() << " is being marked as defined" << std::endl;
     for (auto exp: _expressionsVector){
         if (exp == nullptr){
             std::cout << "INTERNAL ERROR: encountered nullptr Expression at IndexedDFName.markAsDef()" << std::endl;
         } else {
-            exp->markAsUse(currentVertex, 0);
+            exp->markAsUse(currentVertex, position, 0, {context.forwarded, nullptr, true}); // zero because these are expressions inside indices, they do not stack indices count from the parent
         }
     }
     if (_base != nullptr)
-        _base->markAsDef(currentVertex, size + _expressionsVector.size());
+        _base->markAsDef(currentVertex, position, size + _expressionsVector.size(), context);
     else
         std::cout << "INTERNAL ERROR: markAsDef encountered nullptr base of an IndexedDF" << std::endl;
 }
 
 bool IndexedDFName::isIndexable() {
-    //todo
     return true;
 }
 
@@ -103,11 +150,14 @@ IndexedDFName::IndexedDFName(std::string name, Vertex* currentVertex, Identifier
         _base = base;
     } else {
         _base = nullptr;
-        REPORTS.push_back(JsonReporter::createSYN11(name, currentVertex));
+        JsonReporter::createSYN11(name, currentVertex);
         std::cout << "INTERNAL ERROR: indexation of an unsuitable Identifier" << std::endl;
     }
 
-    _expressionsVector = expressionsVector;
+    _expressionsVector = std::move(expressionsVector);
+    if (auto declaration = dynamic_cast<BaseDFName*>(_base)) {
+        declaration->candidates.push_back(this);
+    }
 }
 
 Expression* ForIteratorName::getLeftBorder(){
@@ -126,21 +176,23 @@ Expression* ForIteratorName::getRightBorder(){
     }
 }
 
-void ForIteratorName::markAsUse(Vertex* currentVertex, int size){
-    m_useSet.insert(currentVertex);
-
+void ForIteratorName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "For iterator " << m_name << " is being marked as used" << std::endl;
-    m_useSet.insert(currentVertex);
+    // size is of no importance as iterator can not be indexed
+    recordIndexRole(0, currentVertex, position, context.isInsideIndex);
+    for (auto entry : _aUseVector) {
+        if (entry.first == currentVertex && entry.second == position) {
+            std::cout << "INTERNAL ERROR: for iterator " << m_name << " is being marked as used by the same vertex and position as before" << std::endl;
+            return;
+        }
+    }
+    _aUseVector.push_back(std::make_pair(currentVertex, position));
 }
 
-void ForIteratorName::markAsDef(Vertex* currentVertex, int size){
+void ForIteratorName::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "INTERNAL ERROR: for iterator " << m_name << " is being marked as defined" << std::endl;
     // error (iterator should be marked as defined at the time of a ForVertex creation)
-    REPORTS.push_back(JsonReporter::createSYN1(
-        m_name,
-        currentVertex,
-        nullptr
-    ));
+    JsonReporter::createSYN1(m_name, currentVertex, nullptr);
 }
 
 Expression* WhileIteratorName::getConditionExpr(){
@@ -159,75 +211,63 @@ Expression* WhileIteratorName::getStartExpr(){
     }
 }
 
-void WhileIteratorName::markAsUse(Vertex* currentVertex, int size){
-    m_useSet.insert(currentVertex);
+void WhileIteratorName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "While iterator " << m_name << " is being marked as used" << std::endl;
+    // size is of no importance as iterator can not be indexed
+    recordIndexRole(0, currentVertex, position, context.isInsideIndex);
+    for (auto entry : _aUseVector) {
+        if (entry.first == currentVertex && entry.second == position) {
+            std::cout << "INTERNAL ERROR: while iterator " << m_name << " is being marked as used by the same vertex and position as before" << std::endl;
+            return;
+        }
+    }
+    _aUseVector.push_back(std::make_pair(currentVertex, position));
 }
 
-void WhileIteratorName::markAsDef(Vertex* currentVertex, int size){
+void WhileIteratorName::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "INTERNAL ERROR: while iterator " << m_name << " is being marked as defined" << std::endl;
     // error (iterator should be marked as defined at the time of a WhileVertex creation)
-    REPORTS.push_back(JsonReporter::createSYN1(
-        m_name,
-        currentVertex,
-        nullptr
-    ));
+    JsonReporter::createSYN1(m_name, currentVertex, nullptr);
 }
 
-void LetName::markAsUse(Vertex* currentVertex, int size){
-    m_useSet.insert(currentVertex);
-
+void LetName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "Let name " << m_name << " is being marked as used" << std::endl;
-    m_reference->markAsUse(currentVertex, size);
+    m_reference->markAsUse(currentVertex, position, size, context);
 }
 
-void LetName::markAsDef(Vertex* currentVertex, int size){
-    m_defSet.insert(currentVertex);
-
+void LetName::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "Let name " << m_name << " is being marked as defined" << std::endl;
-    m_reference->markAsDef(currentVertex, size);
+    m_reference->markAsDef(currentVertex, position, size, context);
 }
 
-void MutableArgName::markAsUse(Vertex* currentVertex, int size){
-    m_useSet.insert(currentVertex);
-
+void MutableArgName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "Mutable arg name name " << m_name << " is being marked as used" << std::endl;
     if (m_reference != nullptr)
-        m_reference->markAsUse(currentVertex, size);
+        m_reference->markAsUse(currentVertex, position, size, context);
     else
         std::cout << "INTERNAL ERROR: nullptr at m_reference marking as used in a mutable arg name" << std::endl;
 }
 
-void MutableArgName::markAsDef(Vertex* currentVertex, int size){
-    m_defSet.insert(currentVertex);
-
+void MutableArgName::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "Mutable arg name name " << m_name << " is being marked as defined" << std::endl;
     if (m_reference != nullptr)
-        m_reference->markAsDef(currentVertex, size);
+        m_reference->markAsDef(currentVertex, position, size, context);
     else
         std::cout << "INTERNAL ERROR: nullptr at m_reference marking as defined in a mutable arg name" << std::endl;
 }
 
-void ImmutableArgName::markAsUse(Vertex* currentVertex, int size){
-    m_useSet.insert(currentVertex);
-
+void ImmutableArgName::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "Immutable arg name " << m_name << " is being marked as used" << std::endl;
     if (m_reference != nullptr)
-        m_reference->markAsUse(currentVertex, size);
+        m_reference->markAsUse(currentVertex, position, size, context);
     else
         std::cout << "INTERNAL ERROR: nullptr at m_reference marking as used in an immutable arg name" << std::endl;
 }
 
-void ImmutableArgName::markAsDef(Vertex* currentVertex, int size){
-    m_defSet.insert(currentVertex);
-
+void ImmutableArgName::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
     std::cout << "Immutable arg name " << m_name << " is being marked as defined" << std::endl;
     //todo
-    REPORTS.push_back(JsonReporter::createSYN1(
-        m_name,
-        currentVertex,
-        nullptr
-    ));
+    JsonReporter::createSYN1(m_name, currentVertex, nullptr);
 }
 
 // it is used inside Expression constructor when engaging indexed name
@@ -259,7 +299,9 @@ IndexedDFName* parseIndexedDFExpression(expr* expression, std::map<std::string, 
     }
     auto base = nameTable.find(baseName);
     if (base != nameTable.end()){
-
+        if (auto alias = dynamic_cast<LetName*>(base->second)) {
+            alias->markReferenced();
+        }
         if (base->second->isIndexable()){
             IndexedDFName* temp = new IndexedDFName(baseName, currentVertex, base->second, expressionsVector);
             std::cout << "Created new IndexedDFName object with base name " << baseName << " and expressionsVector: ";
@@ -273,18 +315,12 @@ IndexedDFName* parseIndexedDFExpression(expr* expression, std::map<std::string, 
             std::cout << "INTERNAL ERROR: aborted creating new IndexedDFName object -- base is not indexable: " << baseName << std::endl;
             //std::string report = "ERROR: not indexable name \"" + baseName + "\" indexed at line " + std::to_string(line) + "\n";
             //todo
-            REPORTS.push_back(JsonReporter::createSYN11(
-                baseName,
-                currentVertex
-            ));
+            JsonReporter::createSYN11(baseName, currentVertex);
             return nullptr;
         }
     } else {
-        std::cout << "INTERNAL ERROR: aborted creating new IndexedDFName object -- no base name found visible: " << baseName << std::endl;
-        //std::string report = "ERROR: no name \"" + baseName + "\" found at line " + std::to_string(line) + "\n";
-        /*REPORTS.push_back(JsonReporter::createSYN9(//todo
-            base->second
-        ));*/
+        JsonReporter::reportNameAt("SYN9", baseName, currentVertex->getFileName(),
+                                   complexDF->line_, currentVertex->getName());
         return nullptr;
     }
 }

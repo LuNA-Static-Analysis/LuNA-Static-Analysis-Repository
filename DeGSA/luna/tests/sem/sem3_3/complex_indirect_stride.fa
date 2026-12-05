@@ -1,0 +1,22 @@
+// SEM3.3
+// SEM4
+// When the selected stride is 2 the reader requests odd columns but only even columns have writers.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int step) {
+    df stride, grid;
+    init(step, stride[0]);
+    if (stride[0] == 2) {
+        for i = 1..3 {
+            let row = grid[i + 1] {
+                for j = 0..2 { init(j, row[j * stride[0]]); }
+                scan(row);
+            }
+        }
+    }
+}
+
+sub scan(name row) {
+    for j = 0..2 { print(row[2 * j + 1]); }
+}

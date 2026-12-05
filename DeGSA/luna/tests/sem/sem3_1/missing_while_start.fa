@@ -1,0 +1,11 @@
+// SEM3.1
+// The loop must read the scalar start before testing its condition.
+import c_print_int(int) as print;
+
+sub main() {
+    df start, limit;
+    while i < 2, i = start..out limit {
+        print(i);
+    }
+    print(limit);
+}

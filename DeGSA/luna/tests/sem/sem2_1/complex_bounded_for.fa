@@ -1,0 +1,24 @@
+// SEM2.1
+// The two guards force i = 2, so both writes initialize [3][5].
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid;
+    init(7, grid[3][5]);
+    print(grid[3][5]);
+    for i = 0..4 {
+        if (i >= 2) {
+            if (i <= 2) {
+                let row = grid[i + 1] {
+                    fill(row[2 * i + 1]);
+                }
+            }
+        }
+    }
+}
+
+sub fill(name dst) {
+    init(8, dst);
+    print(dst);
+}

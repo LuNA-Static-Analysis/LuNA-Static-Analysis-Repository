@@ -1,0 +1,21 @@
+// No semantic errors expected.
+// The innermost condition depends on an unrestricted main argument.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int choice) {
+    df grid, stop;
+    init(1, grid[3][5]);
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                show(choice, row[k * k + 1]);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub show(int n, int v) {
+    if (n == 2) { print(v); }
+}

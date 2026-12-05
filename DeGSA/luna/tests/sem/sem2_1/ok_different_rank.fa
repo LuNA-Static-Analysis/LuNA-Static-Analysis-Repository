@@ -1,0 +1,12 @@
+// No semantic errors expected.
+// The scalar and indexed cell have distinct addresses.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df cell;
+    init(1, cell);
+    init(2, cell[0]);
+    print(cell);
+    print(cell[0]);
+}

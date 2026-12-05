@@ -7,7 +7,7 @@ bison:./parser/grammar.ypp
 	bison -d ./parser/grammar.ypp -o ./parser/grammar.tab.cpp
 
 analyzer: ./parser/grammar.tab.cpp ./parser/lex.yy.cpp adapt.cpp ./parser/globals.cpp
-	g++ -std=c++20 ./parser/lex.yy.cpp ./parser/grammar.tab.cpp adapt.cpp ./parser/globals.cpp ./ast_analyzer/threadpool/threadpool.cpp -o ./bin/ast-ddg-analyzer -O2
+	g++ -std=c++20 ./parser/lex.yy.cpp ./parser/grammar.tab.cpp adapt.cpp ./parser/globals.cpp ./ast_analyzer/threadpool/threadpool.cpp -lz3 -o ./bin/ast-ddg-analyzer -O2
 
 test-prolog-analyzer:
 	python3 scripts/test_runner.py prolog-analyzer/tests/

@@ -1,0 +1,13 @@
+// SEM2.1
+// Both calls initialize cell[2][3].
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df cell;
+    init(1, cell[2][3]);
+    let row = cell[2] {
+        init(2, row[1 + 2]);
+    }
+    print(cell[2][3]);
+}

@@ -10,6 +10,7 @@
 */
 //TODO stop parsing strings and use jsons or inheritance
 Expression::Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTable, Vertex* currentVertex){
+    initializeZ3();
 
     this->_ASTexpr = ASTexpr;
 
@@ -26,14 +27,13 @@ Expression::Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTab
     if (lunaString != NULL){
 
         std::string s = *(lunaString->get_value());
-        if (std::regex_match(s, std::regex("[0-9]+"))){ // int
-            this->_expressionType = intNode;
-        }
-        if (std::regex_match(s, std::regex("[0-9]+[.][0-9]+"))){ // real
-            this->_expressionType = realNode;
-        }
-        if (std::regex_match(s, std::regex("\"[^\"]*\""))){ // string
-            this->_expressionType = stringNode;
+        if (std::regex_match(s, std::regex("[0-9]+"))) {
+            _expressionType = intNode;
+        } else if (std::regex_match(s, std::regex("[0-9]+[.][0-9]+"))) {
+            _expressionType = realNode;
+        } else {
+            // The lexer removes quotation marks from string literals.
+            _expressionType = stringNode;
         }
 
         this->_constant = s;
@@ -95,7 +95,7 @@ Expression::Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTab
                 break;
             case '|':
                 if (op.size() > 1 && op[1] == '|') {
-                    _expressionType = andNode;
+                    _expressionType = orNode;
                 }
                 break;
             default: std::cout << "INTERNAL ERROR: unknown operation in Expression constructor at line " << ASTexpr->line_ << ": " << op[0] << std::endl;
@@ -126,10 +126,13 @@ Expression::Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTab
                     case baseDFNameClass: // simple DF (no indices)
                         _identifier = new IndexedDFName(simpleDFName, currentVertex, identifierName->second, {});
                         break;
+                    case letNameClass:
+                        static_cast<LetName*>(identifierName->second)->markReferenced();
+                        _identifier = identifierName->second;
+                        break;
                     case forIteratorNameClass:
                     case whileIteratorNameClass:
                     case valueNameClass:
-                    case letNameClass:
                     case mutableArgNameClass:
                     case immutableArgNameClass:
                         _identifier = identifierName->second;
@@ -139,14 +142,8 @@ Expression::Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTab
                         break;
                 }
             } else {
-                //todo fake Id to use it in report
-                //todo what is this even
-                Identifier* nonExistingIdentifier = new ForIteratorName(simpleDFName, _vertex);
-                //nonExistingIdentifier->markAsUse(currentVertex, 0);
-                //todo
-                /*REPORTS.push_back(JsonReporter::createSYN9(
-                    nonExistingIdentifier
-                ));*/
+                JsonReporter::reportNameAt("SYN9", simpleDFName, currentVertex->getFileName(),
+                                           simpleDF->line_, currentVertex->getName());
             }
 
             return;
@@ -179,18 +176,20 @@ void Expression::calculateValueType(){
         case multiplyNode:
         case divideNode:
         case modulusNode: {
-            ExpressionType leftValueType = _leftExpr->getExpressionType();
-            ExpressionType rightValueType = _rightExpr->getExpressionType();
-            if (leftValueType == realNode && rightValueType == realNode ||
-                leftValueType == intNode && rightValueType == realNode || 
-                leftValueType == realNode && rightValueType == intNode){ // result is real
+            ValueType leftValueType = _leftExpr->getValueType();
+            ValueType rightValueType = _rightExpr->getValueType();
+            if (leftValueType == realType && rightValueType == realType ||
+                leftValueType == intType && rightValueType == realType ||
+                leftValueType == realType && rightValueType == intType){ // result is real
                 if (_expressionType == modulusNode)
                     _valueType = nonCalculatable; // modulus can not be used with real
                 else
                     _valueType = realType;
-            } else if (leftValueType == intNode && rightValueType == intNode){ // result is int
+            } else if (leftValueType == intType && rightValueType == intType){ // result is int
                 _valueType = intType;
-            } else { // erroreous operation
+            } else if (_expressionType == addNode && leftValueType == stringType && rightValueType == stringType) {
+                _valueType = stringType;
+            } else {
                 _valueType = nonCalculatable;
             }
             return;
@@ -239,130 +238,11 @@ void Expression::calculateValueType(){
     }
 }
 
-std::string Expression::getAsTrueString(){
-    //todo how to avoid duplication of names?
-    //answer: names must be coded in such a way that different are different and same are the same
-    switch(_expressionType) {
-        case addNode: {
-            return "(" + _leftExpr->getAsTrueString() + "+" + _rightExpr->getAsTrueString() + ")";
-        }
-        case subtractNode: {
-            return "(" + _leftExpr->getAsTrueString() + "-" + _rightExpr->getAsTrueString() + ")";
-        }
-        case multiplyNode: {
-            return "(" + _leftExpr->getAsTrueString() + "*" + _rightExpr->getAsTrueString() + ")";
-        }
-        case divideNode: {
-            return "(" + _leftExpr->getAsTrueString() + "/" + _rightExpr->getAsTrueString() + ")";
-        }
-        case modulusNode: {
-            return "(" + _leftExpr->getAsTrueString() + "%" + _rightExpr->getAsTrueString() + ")";
-        }
-        case greaterNode: {
-            return "(" + _leftExpr->getAsTrueString() + ">" + _rightExpr->getAsTrueString() + ")";
-        }
-        case greaterOrEqualNode: {
-            return "(" + _leftExpr->getAsTrueString() + ">=" + _rightExpr->getAsTrueString() + ")";
-        }
-        case lesserNode: {
-            return "(" + _leftExpr->getAsTrueString() + "<" + _rightExpr->getAsTrueString() + ")";
-        }
-        case lesserOrEqualNode: {
-            return "(" + _leftExpr->getAsTrueString() + "<=" + _rightExpr->getAsTrueString() + ")";
-        }
-        case equalNode: {
-            return "(" + _leftExpr->getAsTrueString() + "==" + _rightExpr->getAsTrueString() + ")";
-        }
-        case nonEqualNode: {
-            return "(" + _leftExpr->getAsTrueString() + "!=" + _rightExpr->getAsTrueString() + ")";
-        }
-        case andNode: {
-            return "(" + _leftExpr->getAsTrueString() + "&&" + _rightExpr->getAsTrueString() + ")";
-        }
-        case orNode: {
-            return "(" + _leftExpr->getAsTrueString() + "||" + _rightExpr->getAsTrueString() + ")";
-        }
-        case intNode: {
-            //todo
-        }
-        case intCastNode: {
-            //todo
-        }
-        case stringNode: {
-            //todo
-        }
-        case stringCastNode: {
-            //todo
-        }
-        case realNode: {
-            //todo
-        }
-        case realCastNode: {
-            //todo
-        }
-        // identifier
-        case identifierNode: {
-            return getAsIdentifier()->getName();
-            //todo this is not strictly true, for IDFs for example
-        }
-        case noneNode: {
-            logInternalError("noneNode when trying to convert to Exprtk");
-            return "";
-        }
+void Expression::initializeZ3(){
+    if (pZ3Context == nullptr || pZ3Solver == nullptr) {
+        pZ3Context = new z3::context();
+        pZ3Solver = new z3::solver(*pZ3Context);
     }
-}
-
-ExprtkExpressionDouble* Expression::toExprkDouble(){
-    // check for types
-}
-
-//todo templates?
-ExprtkExpressionInt* Expression::toExprkInt(){
-    if (_valueType == nonCalculatable){
-        logInternalError("trying to convert non-calculatable type expression to Exprtk");
-        return nullptr;
-    } else if (_valueType == notCalculated){
-        calculateValueType();
-    }
-
-    //todo how to easily convert my ast to his?
-
-    std::string result = getAsTrueString();
-    //basically recursively build overly curly expression string
-    
-}
-
-ExprtkExpressionString* Expression::toExprkString(){
-
-}
-
-Expression* Expression::simplify(
-    const Expression* currentExpression, const Vertex* currentVertex
-){
-    //todo
-    //convert to Exprtk
-    //simplify
-    //convert back
-    //return
-}
-
-std::pair<Expression*, Expression> Expression::mimplify(
-    const Expression* leftExpression, const Vertex* leftVertex, const Expression* rightExpression, const Vertex* rightVertex
-){
-    //todo
-    //convert both to Exprtk
-    //simplify mutually
-    //convert both back
-    //return
-}
-
-ExpressionEquality Expression::equals(
-    const Expression* leftExpression, const Vertex* leftVertex, const Expression* rightExpression, const Vertex* rightVertex
-){
-    //todo
-    //convert both to exprtk
-    //"equals"?
-    //return
 }
 
 Expression Expression::calculateValue(){
@@ -517,7 +397,44 @@ Expression Expression::getAsConstant(){
     }
 }
 
-void Expression::markAsUse(Vertex* currentVertex, int size){
+std::set<Identifier*> Expression::getAllIdentifiers() {
+    if (_expressionType == identifierNode) {
+        if (_identifier)
+            return _identifier->getAllIdentifiers();
+        else
+            return {};
+    }
+    
+    std::set<Identifier*> aIdentifiers{};
+    if (_rightExpr) {
+        aIdentifiers = _rightExpr->getAllIdentifiers();
+    }
+    if (_leftExpr) {
+        auto aOtherIdentifiers = _leftExpr->getAllIdentifiers();
+        if (!aOtherIdentifiers.empty())
+            aIdentifiers.insert(aOtherIdentifiers.begin(), aOtherIdentifiers.end());
+    }
+    return aIdentifiers;
+}
+
+/*
+    for i=1..2 {};
+    arg 0: iterator
+    arg 1: left border
+    arg 2: right border
+
+    while (0 < 0), 1 = 2..out 3
+    arg 0: condition
+    arg 1: iterator
+    arg 2: left border
+    arg 3: out name
+
+    if (0 < 0)
+    arg 0: condition
+*/
+void Expression::markAsUse(Vertex* currentVertex, int position, int size, AccessContext context){
+    ForwardedSite binding{bindingSite, context.forwarded};
+    if (bindingSite.vertex) context.forwarded = &binding;
     std::cout << "Expression " << _ASTexpr->to_string() << " is being marked as used" << std::endl;
     switch(_expressionType){
 
@@ -535,14 +452,14 @@ void Expression::markAsUse(Vertex* currentVertex, int size){
         case andNode:
         case orNode:
             if (_leftExpr != nullptr)
-                _leftExpr->markAsUse(currentVertex, size);
+                _leftExpr->markAsUse(currentVertex, position, size, context);
             if (_rightExpr != nullptr)
-                _rightExpr->markAsUse(currentVertex, size);
+                _rightExpr->markAsUse(currentVertex, position, size, context);
             return;
         
         case identifierNode:
             if (_identifier != nullptr)
-                _identifier->markAsUse(currentVertex, size);
+                _identifier->markAsUse(currentVertex, position, size, context);
             return;
         
         case stringNode:
@@ -554,7 +471,7 @@ void Expression::markAsUse(Vertex* currentVertex, int size){
         case intCastNode:
         case stringCastNode:
             if (_leftExpr != nullptr)
-                _leftExpr->markAsUse(currentVertex, size);
+                _leftExpr->markAsUse(currentVertex, position, size, context);
             return;
         
         // only noneNode must be left
@@ -565,112 +482,108 @@ void Expression::markAsUse(Vertex* currentVertex, int size){
     return;
 }
 
-void Expression::markAsDef(Vertex* currentVertex, int size){
+/*
+    for i=1..2 {};
+    arg 0: iterator
+    arg 1: left border
+    arg 2: right border
+
+    while (0 < 0), 1 = 2..out 3
+    arg 0: condition
+    arg 1: iterator
+    arg 2: left border
+    arg 3: out name
+
+    if (0 < 0)
+    arg 0: condition
+*/
+void Expression::markAsDef(Vertex* currentVertex, int position, int size, AccessContext context){
+    ForwardedSite binding{bindingSite, context.forwarded};
+    if (bindingSite.vertex) context.forwarded = &binding;
     std::cout << "Expression " << _ASTexpr->to_string() << " is being marked as defined" << std::endl;
+
     switch(_expressionType){
-        case addNode:
-        case subtractNode:
-        case multiplyNode:
-        case divideNode:
-        case modulusNode:
-        case greaterNode:
-        case greaterOrEqualNode:
-        case lesserNode:
-        case lesserOrEqualNode:
-        case equalNode:
-        case nonEqualNode:
-        case andNode:
-        case orNode:{
-            REPORTS.push_back(JsonReporter::createSYN1(
-                this->getASTExpr()->to_string(),
-                currentVertex,
-                nullptr
-            ));
+    case addNode:
+    case subtractNode:
+    case multiplyNode:
+    case divideNode:
+    case modulusNode:
+    case greaterNode:
+    case greaterOrEqualNode:
+    case lesserNode:
+    case lesserOrEqualNode:
+    case equalNode:
+    case nonEqualNode:
+    case andNode:
+    case orNode: {
+        JsonReporter::createSYN1(this->getASTExpr()->to_string(), currentVertex, nullptr);
+        return;
+    }
+    case identifierNode: {
+        if (_identifier == nullptr)
             return;
-        }
-        
-        case identifierNode:
 
-            if (_identifier != nullptr)
-            switch(_identifier->getClass()){
-
-                case mutableArgNameClass: { //ok
-                    MutableArgName* mutableArgName = dynamic_cast<MutableArgName*>(_identifier);
-                    mutableArgName->getReference()->markAsDef(currentVertex, size);
-                    return;
-                }
-                
-                case baseDFNameClass: {//ok
-                    BaseDFName* baseDFName = dynamic_cast<BaseDFName*>(_identifier);
-                    baseDFName->markAsDef(currentVertex, size);
-                    return;
-                }
-
-                case indexedDFNameClass: {//ok
-                    IndexedDFName* indexedDFName = dynamic_cast<IndexedDFName*>(_identifier);
-                    indexedDFName->markAsDef(currentVertex, size);
-                    return;
-                }
-
-                case forIteratorNameClass: {//error
-                    REPORTS.push_back(JsonReporter::createSYN1(
-                        this->getASTExpr()->to_string(),
-                        currentVertex,
-                        nullptr
-                    ));
-                    return;
-                }
-
-                case whileIteratorNameClass:{ //error
-                    REPORTS.push_back(JsonReporter::createSYN1(
-                        this->getASTExpr()->to_string(),
-                        currentVertex,
-                        nullptr
-                    ));
-                    return;
-                }
-                
-                case valueNameClass://todo
-                    return;
-                
-                case letNameClass: {//ok
-                    LetName* letName = dynamic_cast<LetName*>(_identifier);
-                    letName->getReference()->markAsDef(currentVertex, size);
-                    return;
-                }
-
-                case immutableArgNameClass: {//error
-                    REPORTS.push_back(JsonReporter::createSYN1(
-                        this->getASTExpr()->to_string(),
-                        currentVertex,
-                        nullptr
-                    ));
-                    return;
-                }
-                
-                default:
-                    std::cout << "INTERNAL ERROR (WARNING): Expression.markAsDef() ended by default at identifier node" << std::endl;
-                    return;
-                
+        switch(_identifier->getClass()){
+            case mutableArgNameClass: { //ok
+                MutableArgName* mutableArgName = dynamic_cast<MutableArgName*>(_identifier);
+                mutableArgName->markAsDef(currentVertex, position, size, context);
+                return;
             }
-        
-        case stringNode:
-        case intNode:
-        case realNode:
-        case intCastNode:
-        case realCastNode:
-        case stringCastNode:
-            REPORTS.push_back(JsonReporter::createSYN1(
-                _ASTexpr->to_string(),
-                currentVertex,
-                nullptr
-            ));
-            return;
+            case baseDFNameClass: {//ok
+                BaseDFName* baseDFName = dynamic_cast<BaseDFName*>(_identifier);
+                baseDFName->markAsDef(currentVertex, position, size, context);
+                return;
+            }
+            case indexedDFNameClass: {//ok
+                IndexedDFName* indexedDFName = dynamic_cast<IndexedDFName*>(_identifier);
+                indexedDFName->markAsDef(currentVertex, position, size, context);
+                return;
+            }
 
-        // only noneNode must be left
-        default: 
-            std::cout << "INTERNAL ERROR (WARNING): Expression.markAsDef ended as \"default\"" << std::endl;
-            return;
+            case forIteratorNameClass: {//error
+                JsonReporter::createSYN1(this->getASTExpr()->to_string(), currentVertex, nullptr);
+                return;
+            }
+
+            case whileIteratorNameClass:{ //error
+                JsonReporter::createSYN1(this->getASTExpr()->to_string(), currentVertex, nullptr);
+                return;
+            }
+            
+            case valueNameClass://todo
+                return;
+            
+            case letNameClass: {//ok
+                LetName* letName = dynamic_cast<LetName*>(_identifier);
+                letName->getReference()->markAsDef(currentVertex, position, size, context);
+                return;
+            }
+
+            case immutableArgNameClass: {//error
+                JsonReporter::createSYN1(this->getASTExpr()->to_string(), currentVertex, nullptr);
+                return;
+            }
+            
+            default: {
+                std::cout << "INTERNAL ERROR (WARNING): Expression.markAsDef() ended by default at identifier node" << std::endl;
+                return;
+            }
+        }
+    }
+    case stringNode:
+    case intNode:
+    case realNode:
+    case intCastNode:
+    case realCastNode:
+    case stringCastNode: {
+        JsonReporter::createSYN1(_ASTexpr->to_string(), currentVertex, nullptr);
+        return;
+    }
+    // only noneNode must be left
+    default: {
+        std::cout << "INTERNAL ERROR (WARNING): Expression.markAsDef ended as \"default\"" << std::endl;
+        return;
+    }
     }
 
     return;
@@ -679,7 +592,7 @@ void Expression::markAsDef(Vertex* currentVertex, int size){
 bool Expression::isIndexable(){
     // only identifiers are indexable
     if (_expressionType == identifierNode){
-        return _identifier->isIndexable();
+        return _identifier && _identifier->isIndexable();
     } else {
         return false;
     }

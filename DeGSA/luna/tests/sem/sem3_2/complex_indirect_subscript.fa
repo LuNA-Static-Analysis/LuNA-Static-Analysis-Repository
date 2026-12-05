@@ -1,0 +1,23 @@
+// SEM3.2
+// SEM3.3
+// On the selected path each of the two producers needs the other producer’s output.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int key) {
+    df grid, token, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        init(token[i], grid[i + 1][2 * i + 2]);
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                relay(row[i + keys[i] + i], token[i]);
+            }
+        }
+    }
+}
+
+sub relay(int v, name dst) {
+    init(v, dst);
+    print(dst);
+}

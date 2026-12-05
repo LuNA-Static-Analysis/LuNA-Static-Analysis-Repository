@@ -4,12 +4,8 @@
 #include "ids.hpp"
 #include "../../parser/ast.hpp"
 
-#include "../Exprtk/exprtk.cpp"
-typedef exprtk::expression<double> ExprtkExpressionDouble;
-typedef exprtk::expression<int> ExprtkExpressionInt;
-typedef exprtk::expression<std::string> ExprtkExpressionString;
-
 #include <regex>
+#include <z3++.h>
 
 // abstract class that represents nodes in an AST
 // required to store information about expressions in LuNA code
@@ -26,25 +22,18 @@ private:
   std::string _constant; // int, string, real LuNA constant
   expr* _ASTexpr;
   Vertex* _vertex;
+  AccessSite bindingSite{nullptr, 0};
+
+  static inline z3::context* pZ3Context {nullptr};
+  static inline z3::solver* pZ3Solver {nullptr};
 
   void calculateValueType();
-  // get a string representing this expression with only true DFs (i.e. only using base names, iterators and main args)
-  std::string getAsTrueString();
 
-  ExprtkExpressionDouble* toExprkDouble();
-  ExprtkExpressionInt* toExprkInt();
-  ExprtkExpressionString* toExprkString();
+  void initializeZ3();
 
 public:
 
-  // simplify an expression and return a simplified copy
-  static Expression* simplify(const Expression* currentExpression, const Vertex* currentVertex);
-
-  // mutually simplify two expressions and return a pair of simplified copies
-  static std::pair<Expression*, Expression> mimplify(const Expression* leftExpression, const Vertex* leftVertex, const Expression* rightExpression, const Vertex* rightVertex);
-  
-  // compare two expressions
-  static ExpressionEquality equals(const Expression* leftExpression, const Vertex* leftVertex, const Expression* rightExpression, const Vertex* rightVertex);
+  void setBindingSite(Vertex* vertex, int position) { bindingSite = {vertex, position}; }
 
   // try getting a constant
   Expression calculateValue();
@@ -57,6 +46,9 @@ public:
     return _valueType; 
   };
 
+  Expression* leftOperand() const { return _leftExpr; }
+  Expression* rightOperand() const { return _rightExpr; }
+
   expr* getASTExpr() { return _ASTexpr; };
 
   std::string getConstant() { return _constant; };
@@ -65,21 +57,32 @@ public:
 
   Expression getAsConstant();
 
+  // this function returns all of the identifiers that are present in the tree of this expression
+  // it recursively resolves intermediate identifiers (like sub args and let variables)
+  // so it returns a set of only "while" and "for" iterators + DFs
+  std::set<Identifier*> getAllIdentifiers();
+
   Vertex* getVertex() { return _vertex; };
 
-  void markAsUse(Vertex* currentVertex, int size);
+  void markAsUse(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
-  void markAsDef(Vertex* currentVertex, int size);
+  void markAsDef(Vertex* currentVertex, int position, int size, AccessContext context = {});
 
   bool isIndexable();
 
   // used for creating constants as Expressions
   Expression(std::string constant, ExpressionType expressionType, Vertex* currentVertex) :
-    _ASTexpr(nullptr), _constant(constant), _identifier(nullptr), _leftExpr(nullptr), _rightExpr(nullptr), _expressionType(expressionType), _vertex(currentVertex) {};
+    _ASTexpr(nullptr), _constant(constant), _identifier(nullptr), _leftExpr(nullptr), _rightExpr(nullptr), _expressionType(expressionType), _vertex(currentVertex)
+    {
+      initializeZ3();
+    };
 
   // used for creating names (i.e. iterators) as Expressions
   Expression(Identifier* identifier, ExpressionType expressionType, Vertex* currentVertex) :
-    _ASTexpr(nullptr), _constant(""), _identifier(identifier), _leftExpr(nullptr), _rightExpr(nullptr), _expressionType(expressionType), _vertex(currentVertex) {};
+    _ASTexpr(nullptr), _constant(""), _identifier(identifier), _leftExpr(nullptr), _rightExpr(nullptr), _expressionType(expressionType), _vertex(currentVertex)
+    {
+      initializeZ3();
+    };
 
   // used for anything more complex than a constant and a name
   Expression(expr* ASTexpr, std::map<std::string, Identifier*> nameTable, Vertex* currentVertex);

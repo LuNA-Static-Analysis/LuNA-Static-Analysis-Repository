@@ -1,0 +1,10 @@
+// SEM3.6
+// The reader requests the scalar deleted by its writer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    init(1, x) @ { delete x; };
+    print(x);
+}

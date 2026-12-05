@@ -1,19 +1,8 @@
 #include "json_reporter.cpp"
 
-bool Vertex::Binding::operator<(const Binding b) const {//todo check that it works (it was working afaik)
-    if ((long)(_pointerTo) < (long)b._pointerTo){
-        return true;
-    } else if ((long)(_pointerFrom) > (long)(b._pointerFrom)){
-        return true;
-    } else if ((long)(_identifier) > (long)(b._identifier)){
-        return true;
-    } else {
-        return false;
-    }
-}
-
-void Vertex::bindTo(Vertex* pointerTo, Identifier* identifier) {
-    auto binding = new Binding(pointerTo, this, identifier);
+void Vertex::bindTo(Vertex* pointerTo, int pointerToIndex, int pointerFromIndex,
+                    IndexedDFName* definedDF, IndexedDFName* usedDF, ExpressionEquality equality) {
+    auto binding = new Binding(pointerTo, pointerToIndex, this, pointerFromIndex, definedDF, usedDF, equality);
     m_outSet.insert(binding);
     pointerTo->m_inSet.insert(binding);
 }
@@ -65,13 +54,15 @@ void Vertex::printGenericInfo(std::ostream* outputTarget) {
     *outputTarget << "Vertices before (\"in\"):";
     for (auto b: m_inSet){
         //todo perhaps redo?
-        *outputTarget << " " << b->getPointerTo() << "(" << b->getId() << ")";
+        *outputTarget << " " << b->getPointerFrom() << "(" << b->getDefinedDF()
+                      << ", " << (b->getEquality() == definitelyEqual ? "definitelyEqual" : "maybeEqual") << ")";
     }
     *outputTarget << std::endl;
 
     *outputTarget << "Vertices after (\"out\"):";
     for (auto b: m_outSet){
-        *outputTarget << " " << b->getPointerTo() << "(" << b->getId() << ")";
+        *outputTarget << " " << b->getPointerTo() << "(" << b->getUsedDF()
+                      << ", " << (b->getEquality() == definitelyEqual ? "definitelyEqual" : "maybeEqual") << ")";
     }
     *outputTarget << std::endl;
 
@@ -134,8 +125,9 @@ bool SubVertex::initializeVertex() {
     while (callerVertex != nullptr) {
         callerType = callerVertex->getVertexType();
         if (callerType == subVF && callerVertex->getName() == m_name) {
-            //if (!conditional)
-            //    REPORTS.push_back(JsonReporter::createSEM8(callerVertex, this));
+            if (!conditional) {
+                JsonReporter::createSEM8(this);
+            }
             return false; // to avoid infinite recursion in DeGSA itself
         }
         if (callerType == ifVF || callerType == forVF || callerType == whileVF) {
@@ -165,6 +157,7 @@ bool SubVertex::initializeVertex() {
                     argName = new ImmutableArgName(identifierDeclaredName, nullptr, this, declaredArg.type);
                 }
             } else {
+                _callArgs[i]->setBindingSite(this, i);
                 if (declaredArg.type == nameType) {
                     argName = new MutableArgName(identifierDeclaredName, _callArgs[i], this, nameType/*todo calculate later dynamically*/);
                 } else {
@@ -175,19 +168,32 @@ bool SubVertex::initializeVertex() {
             _arguments.push_back(argName);
             m_declaredBothIdsMap.insert( { identifierDeclaredName, argName } );
             m_declaredInsideIdsMap.insert( { identifierDeclaredName, argName } );
-
         } else {
             std::cout << "INTERNAL ERROR: created nullptr sub/main arg name because of name duplication" << std::endl;
-
-            /*REPORTS.push_back(JsonReporter::createSYN8_5(
-                identifierDeclaredName,
-                this
-            ));*/
         }
     }
 
     enterBlock();
     return true;
+}
+
+static bool checkCallArgument(Expression* argument, int position, Vertex* call, CFDeclaration* declaration) {
+    const ValueType expected = declaration->declaredArgs[position].type;
+    bool compatible = true;
+    if (expected == nameType) {
+        compatible = argument->isIndexable();
+    } else {
+        const ValueType actual = argument->getValueType();
+        // Only concrete scalar types can establish a compile-time mismatch.
+        if (expected != valueType && (actual == intType || actual == realType || actual == stringType)) {
+            const bool bothNumeric = actual != stringType && (expected == intType || expected == realType);
+            compatible = actual == expected || bothNumeric;
+        }
+    }
+    if (!compatible) {
+        JsonReporter::createSYN1(argument->getASTExpr()->to_string(), call, declaration);
+    }
+    return compatible;
 }
 
 bool ImportVertex::initializeVertex() {
@@ -201,10 +207,13 @@ bool ImportVertex::initializeVertex() {
     std::cout << "Import entered" << std::endl;
     for (int i = 0; i < _callArgs.size(); i++){
         Expression* expression = _callArgs[i];
+        if (!checkCallArgument(expression, i, this, _cfDeclaration) && _declaredArgs[i].type == nameType) {
+            continue;
+        }
         switch(_declaredArgs[i].type){
             case nameType:
                 if (expression != nullptr) {
-                    expression->markAsDef(this, 0);//todo why zero??
+                    expression->markAsDef(this, i, 0); // zero size, because size is an accumulator for previous indices of the name, which there are none at the start
                     break;
                 }
             case intType:
@@ -212,7 +221,7 @@ bool ImportVertex::initializeVertex() {
             case stringType:
             case valueType:
                 if (expression != nullptr) {
-                    expression->markAsUse(this, 0);
+                    expression->markAsUse(this, i, 0);
                     break;
                 }
             default:
@@ -233,11 +242,6 @@ bool ForVertex::initializeVertex() {
     // check for duplicate name
     std::string forIteratorString = innerStatementForVF->name_->to_string();
     if (m_declaredOutsideIdsMap.find(forIteratorString) != m_declaredOutsideIdsMap.end()){
-        
-        /*REPORTS.push_back(JsonReporter::createSYN8_2(
-            forIteratorString,
-            this
-        ));*/
 
         std::cout << "INTERNAL ERROR: aborted initializing \"for\" vertex" << std::endl;
         return false;
@@ -256,11 +260,11 @@ bool ForVertex::initializeVertex() {
     _rightBorder = new Expression(innerStatementForVF->expr_2_, m_declaredOutsideIdsMap, this);
 
     if (_leftBorder != nullptr)
-        _leftBorder->markAsUse(this, 0);//todo why 0
+        _leftBorder->markAsUse(this, 1, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
     if (_rightBorder != nullptr)
-        _rightBorder->markAsUse(this, 0);//todo why 0
+        _rightBorder->markAsUse(this, 2, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
 
-    Expression* iteratorExpression = new Expression(_iterator, intNode, this);
+    Expression* iteratorExpression = new Expression(_iterator, identifierNode, this);
     m_facts.insert(new GLeNFact(greaterOrEqualNode, iteratorExpression, _leftBorder));
     m_facts.insert(new GLeNFact(lesserOrEqualNode, iteratorExpression, _rightBorder));
 
@@ -280,11 +284,6 @@ bool WhileVertex::initializeVertex() {
     std::string whileIteratorString = innerStatementWhileVF->left_->to_string();
     if (m_declaredOutsideIdsMap.find(whileIteratorString) != m_declaredOutsideIdsMap.end()){
 
-        /*REPORTS.push_back(JsonReporter::createSYN8_3(
-            whileIteratorString,
-            this
-        ));*/
-
         std::cout << "INTERNAL ERROR: aborted initializing \"while\" vertex" << std::endl;
         return false;
     }
@@ -302,27 +301,23 @@ bool WhileVertex::initializeVertex() {
 
     // "while" out name is an IndexedDF that must be marked as "def"
     // everything inside condition and iterator start must be marked as used
-    _conditionExpr = new Expression(innerStatementWhileVF->expr_, m_declaredOutsideIdsMap, this);
+    _conditionExpr = new Expression(innerStatementWhileVF->expr_, m_declaredBothIdsMap, this);
 
     _startExpr = new Expression(innerStatementWhileVF->right_, m_declaredOutsideIdsMap, this);
 
     if (_conditionExpr != nullptr)
-        _conditionExpr->markAsUse(this, 0);//todo why 0
+        _conditionExpr->markAsUse(this, 0, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
 
     if (_startExpr != nullptr)
-        _startExpr->markAsUse(this, 0);//todo why 0
+        _startExpr->markAsUse(this, 2, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
 
     if (_outName != nullptr)
-        _outName->markAsDef(this, 0); //todo why 0
+        _outName->markAsDef(this, 3, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
     else 
-        REPORTS.push_back(JsonReporter::createSYN1(
-            whileOutNameExpr->getASTExpr()->to_string(),
-            this,
-            nullptr//todo
-        ));
+        JsonReporter::createSYN1(whileOutNameExpr->getASTExpr()->to_string(), this, nullptr);//todo nullptr
 
-    Expression* iteratorExpression = new Expression(_iterator, intNode, this);
-    m_facts.insert(new GLeNFact(greaterOrEqualNode, iteratorExpression, _startExpr));
+    Expression* iteratorExpression = new Expression(_iterator, identifierNode, this);
+    m_facts.insert(new GLeNFact(greaterNode, iteratorExpression, _startExpr));
     m_facts.insert(new GLeNFact(nonEqualNode, _conditionExpr, new Expression("0", intNode, this)));
 
     enterBlock();
@@ -341,7 +336,7 @@ bool IfVertex::initializeVertex() {
 
     // all identifiers inside "if" expression must be marked as "used"
     if (_conditionExpr != nullptr)
-        _conditionExpr->markAsUse(this, 0);
+        _conditionExpr->markAsUse(this, 0, 0);// zero size, because size is an accumulator for previous indices of the name, which there are none at the start
 
     m_facts.insert(new GLeNFact(nonEqualNode, _conditionExpr, new Expression("0", intNode, this)));
 
@@ -366,16 +361,12 @@ bool LetVertex::initializeVertex() {
         std::string letString = *(assignment->name_->get_value());
         if (m_declaredOutsideIdsMap.find(letString) != m_declaredOutsideIdsMap.end()){
 
-            /*REPORTS.push_back(JsonReporter::createSYN8_4(
-                letString,
-                this
-            ));*/
-
             std::cout << "INTERNAL ERROR: aborted initializing \"let\" vertex" << std::endl;
             return false;
         }
 
         Expression* letExpr = new Expression(assignment->expr_, m_declaredOutsideIdsMap, this);
+        letExpr->setBindingSite(this, static_cast<int>(letNamesVector->size()));
         LetName* letName = new LetName(*(assignment->name_->get_value()), letExpr, this);
         m_declaredInsideIdsMap.insert( { letString, letName } );
         m_declaredBothIdsMap.insert( { letString, letName } );
@@ -415,13 +406,7 @@ void Vertex::scanForDFDecls() {
                 m_declaredBothIdsMap.insert( { nextDFName, newBaseDFName } );
                 BASENAMES.insert(newBaseDFName);
             } else {
-
-                /*REPORTS.push_back(JsonReporter::createSYN8_1(
-                    nextDFName,
-                    this
-                ));*/
-
-                //this error is actually tolerable
+                JsonReporter::reportNameAt("SYN8.1", nextDFName, getFileName(), nextLunaDFName->line_, getName());
             }
         }
 
@@ -459,11 +444,7 @@ void Vertex::iterateThroughBlockStatements() {
                 std::cout << "INTERNAL ERROR: no sub with name " << cfName << " found" << std::endl;
                 // error code: 02
                 // callstack entry
-                REPORTS.push_back(JsonReporter::createSYN2(
-                    m_fileName,
-                    cfStatement->line_,
-                    cfName
-                ));
+                JsonReporter::createSYN2(m_fileName, cfStatement->line_, cfName);
             }
             continue;
         }
@@ -528,19 +509,18 @@ void Vertex::handleSub(cf_statement* cfStatement) {
 
     SubVertex* nextVertex = new SubVertex(calledSubName, this, subVF, m_depth + 1, cfStatement->line_, m_fileName, cfDeclaration->cfBlock, cfStatement, cfDeclaration, m_declaredBothIdsMap, m_facts, callArgs, cfDeclaration->declaredArgs);
     if (cfDeclaration->declaredArgs.size() != callArgs.size()) {
-        REPORTS.push_back(JsonReporter::createSYN3(nextVertex, cfDeclaration));
+        JsonReporter::createSYN3(nextVertex, cfDeclaration);
         std::cout << "INTERNAL ERROR: call of CF " << calledSubName << " has wrong amount of args" << std::endl;
         return;
-    } else {
-        for (int i = 0; i < cfDeclaration->declaredArgs.size(); i++) {
-            if (callArgs[i]->getValueType() != cfDeclaration->declaredArgs[i].type) {
-                REPORTS.push_back(JsonReporter::createSYN1(
-                    callArgs[i]->getASTExpr()->to_string(),
-                    nextVertex,
-                    cfDeclaration
-                ));
-            }
+    }
+    bool validOutputs = true;
+    for (int i = 0; i < callArgs.size(); ++i) {
+        if (!checkCallArgument(callArgs[i], i, nextVertex, cfDeclaration) && cfDeclaration->declaredArgs[i].type == nameType) {
+            validOutputs = false;
         }
+    }
+    if (!validOutputs) {
+        return;
     }
     
     if (nextVertex->initializeVertex()) {
@@ -577,19 +557,9 @@ void Vertex::handleImport(cf_statement* cfStatement) {
     ImportVertex* nextVertex = new ImportVertex(calledImportName, this, importVF, m_depth + 1, cfStatement->line_, m_fileName, cfStatement->block_, cfStatement, cfDeclaration, m_declaredBothIdsMap, m_facts, callArgs, cfDeclaration->declaredArgs);
     //todo wip check for LUNA04 and LUNA06
     if (cfDeclaration->declaredArgs.size() != callArgs.size()) {
-        REPORTS.push_back(JsonReporter::createSYN3(nextVertex, cfDeclaration));
+        JsonReporter::createSYN3(nextVertex, cfDeclaration);
         std::cout << "INTERNAL ERROR: call of CF " << calledImportName << " has wrong amount of args" << std::endl;
         return;
-    } else {
-        for (int i = 0; i < cfDeclaration->declaredArgs.size(); i++) {
-            if (callArgs[i]->getValueType() != cfDeclaration->declaredArgs[i].type) {
-                REPORTS.push_back(JsonReporter::createSYN1(
-                    callArgs[i]->getASTExpr()->to_string(),
-                    nextVertex,
-                    cfDeclaration
-                ));
-            }
-        }
     }
     
     if (nextVertex->initializeVertex()) {

@@ -1,0 +1,24 @@
+// No semantic errors expected.
+// The scalar offset and the indexed input both have writers.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, offset, stop;
+    init(0, offset);
+    init(1, grid[3][5]);
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                show(row, k, offset);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub show(name r, int n, int displacement) {
+    if (displacement == 0) {
+        print(r[n * n + 1 + displacement]);
+    }
+}

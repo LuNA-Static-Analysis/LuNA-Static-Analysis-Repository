@@ -1,0 +1,18 @@
+// SEM3.5
+// Both reads consume the selected cell, whose request budget is one.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int key) {
+    df grid, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        init(1, grid[i + 1][2 * i + 2]) @ { req_count grid[i + 1][2 * i + 2] = 1; };
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                print(row[i + keys[i] + i]);
+                print(row[i + keys[i] + i] + 1);
+            }
+        }
+    }
+}

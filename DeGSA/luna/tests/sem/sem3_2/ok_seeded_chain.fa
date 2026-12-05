@@ -1,0 +1,13 @@
+// No semantic errors expected.
+// A literal supplies the first input.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a, b;
+    let slot = b[1] {
+        init(5, a);
+        init(a, slot);
+        print(slot);
+    }
+}

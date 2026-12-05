@@ -1,0 +1,20 @@
+// SEM2.1
+// A duplicate is possible only when col is 3. Both col = 2 and col = 3 pass the guards.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int col) {
+    df grid;
+    init(1, grid[1][6]);
+    print(grid[1][6]);
+    if (col >= 2) {
+        if (col <= 3) {
+            let row = grid[1] { fill(row, col); }
+        }
+    }
+}
+
+sub fill(name row, int n) {
+    init(2, row[n + n]);
+    print(row[2 * n]);
+}

@@ -1,0 +1,11 @@
+import init(name) as init;
+import print(real) as print;
+sub main(){
+    df a;
+    init(a);
+    print(a);
+    init(a[1]);
+    print(a[1]);
+    init(a[a[2]]);
+    print(a[a[2]]);
+}

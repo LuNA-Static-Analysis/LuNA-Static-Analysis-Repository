@@ -1,3 +1,5 @@
+// SYN8.2
+// SYN5.3
 import printint(int) as print;
 sub main() {
     df i;

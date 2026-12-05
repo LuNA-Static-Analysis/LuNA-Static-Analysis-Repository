@@ -14,5 +14,4 @@ public:
 
     GLeNFact(ExpressionType type, Expression* left, Expression* right) :
           _type(type), _left(left), _right(right) {};
-
 };

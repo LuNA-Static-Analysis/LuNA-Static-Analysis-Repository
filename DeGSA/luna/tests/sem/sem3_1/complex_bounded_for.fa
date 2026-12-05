@@ -1,0 +1,22 @@
+// SEM3.1
+// The scalar offset is needed to evaluate the nested subscript and has no writer.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, offset;
+    init(1, grid[3][5]);
+    for i = 0..4 {
+        if (i >= 2) {
+            if (i <= 2) {
+                let row = grid[i + 1] {
+                    show(row, i, offset);
+                }
+            }
+        }
+    }
+}
+
+sub show(name r, int n, int displacement) {
+    print(r[2 * n + 1 + displacement]);
+}

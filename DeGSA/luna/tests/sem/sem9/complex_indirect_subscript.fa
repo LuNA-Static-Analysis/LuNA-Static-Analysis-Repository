@@ -1,0 +1,21 @@
+// SEM9
+// The completion token is attached to the structured fill call.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main(int key) {
+    df grid, done, keys;
+    for i = 1..3 {
+        init(key, keys[i]);
+        if (keys[i] == 2) {
+            let row = grid[1 + i] {
+                fill(row[i + keys[i] + i]) >> (done[i]);
+                if done[i] { print(row[i + keys[i] + i]); }
+            }
+        }
+    }
+}
+
+sub fill(name dst) {
+    init(1, dst);
+}

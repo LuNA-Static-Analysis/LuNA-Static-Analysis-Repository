@@ -1,0 +1,16 @@
+// No semantic errors expected.
+// The argument ranges from 1 to 3. The condition is true and false across calls.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df a;
+    for i = 1..3 {
+        init(i, a[i]);
+        show(i, a[i]);
+    }
+}
+
+sub show(int n, int v) {
+    if (n <= 2) { print(v); }
+}

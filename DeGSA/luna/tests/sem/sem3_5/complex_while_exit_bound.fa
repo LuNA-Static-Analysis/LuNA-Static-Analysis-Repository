@@ -1,0 +1,18 @@
+// No semantic errors expected.
+// The two reads of [3][5] have a request budget of two.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    init(1, grid[3][5]) @ { req_count grid[3][5] = 2; };
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                print(row[k * k + 1]);
+                print(row[k * k + 1] + 1);
+            }
+        }
+    }
+    print(stop);
+}

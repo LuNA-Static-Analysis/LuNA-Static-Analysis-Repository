@@ -1,0 +1,10 @@
+// SEM11
+// With two nodes the scalar is written on node 1 and requested from node 0.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df x;
+    init(1, x) @ { locator_cyclic x => 1; };
+    print(x) @ { locator_cyclic x => 0; };
+}

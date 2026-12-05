@@ -1,0 +1,22 @@
+// No semantic errors expected.
+// The recursive call decreases a bounded counter until the guard is false.
+import c_init_int(int, name) as init;
+import c_print_int(int) as print;
+
+sub main() {
+    df grid, stop;
+    init(7, grid[3][5]);
+    while k < 3, k = 0..out stop {
+        if (k >= 2) {
+            let row = grid[1 + k] {
+                again(k, row[k * k + 1]);
+            }
+        }
+    }
+    print(stop);
+}
+
+sub again(int n, int v) {
+    print(v);
+    if (n > 0) { again(n - 1, v); }
+}

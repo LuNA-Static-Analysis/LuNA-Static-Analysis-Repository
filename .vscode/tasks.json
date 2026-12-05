@@ -30,6 +30,7 @@
             "args": [
                 "${workspaceFolder}/parser/pp.py",
                 "${workspaceFolder}/DeGSA/luna/launchable/source.fa",
+                //"${workspaceFolder}/DeGSA/luna/tempDF.fa",
                 "-o",
                 "prepr.fa"
             ]
@@ -41,14 +42,17 @@
                 "DeGSA_python"
             ],
             "command": "g++",
+            //g++ -std=c++20 ./parser/lex.yy.cpp ./parser/grammar.tab.cpp adapt.cpp ./parser/globals.cpp ./ast_analyzer/threadpool/threadpool.cpp -lz3 -o ./bin/ast-ddg-analyzer -O2
             "args": [
                 "-g", // add debug information
                 "-I${workspaceFolder}/parser", // includes fix
                 //"-Wall", // all warnings
-                "-std=gnu++0x", // todo change version?
+                "-std=c++20",
                 "lex.yy.c",
                 "grammar.tab.cpp",
                 "${workspaceFolder}/DeGSA/src/main.cpp",
+                "${workspaceFolder}/parser/globals.cpp",
+                "-lz3",
                 "-o",
                 "a.out"
             ],
@@ -98,6 +102,7 @@
             "args": [
                 "${workspaceFolder}/parser/pp.py",
                 "${workspaceFolder}/DeGSA/luna/source.fa",
+                //"${workspaceFolder}/DeGSA/luna/tempDF.fa",
                 "-o",
                 "prepr.fa"
             ]
