@@ -58,16 +58,29 @@ def print_process_output(p: subprocess.CompletedProcess, verbose: bool) -> None:
 
 
 def report_subprocess_error(e: subprocess.CalledProcessError, severity: Literal['error', 'warning']) -> None:
+    short_cmd = []
+    has_extra_args = False
+    for it in e.cmd:
+        it = str(it)
+        if it.startswith('-'):
+            has_extra_args = True
+            break
+        short_cmd.append(it)
+
+    process_name = 'PROCESS'
+    if short_cmd:
+        process_name = f'"{" ".join(short_cmd)}{" ..." if has_extra_args else ""}"'
+
     print('\r' + ' ' * 80 + '\r', end='')
     print(
         f'{severity.upper()}: command "{" ".join(map(str, e.cmd))}" '
         f'failed with exit code {e.returncode}:\n'
-        f'---- BEGIN PROCESS STDOUT ----\n'
+        f'---- BEGIN {process_name} STDOUT ----\n'
         f'{e.stdout.decode("utf-8")}\n'
-        f'----  END PROCESS STDOUT  ----\n'
-        f'---- BEGIN PROCESS STDERR ----\n'
+        f'----  END {process_name} STDOUT  ----\n'
+        f'---- BEGIN {process_name} STDERR ----\n'
         f'{e.stderr.decode("utf-8")}'
-        f'----  END PROCESS STDERR  ----\n',
+        f'----  END {process_name} STDERR  ----\n',
         file=sys.stderr
     )
 
@@ -263,6 +276,7 @@ def main(
                         ADAPT_HOME / 'hybrid-debugger' / 'luna-hybrid-debugger',
                         '--output-dir', hybrid_debugger_output_dir,
                         '--found-errors', errors_file,
+                        *(['--ddg', output_dir / 'DFDump.json'] if RunChoice.DEGSA in run else []),
                         '--errors-file', errors_file,
                         '--no-cleanup',
                         luna_src,
