@@ -618,7 +618,7 @@ static void createSEM3_1(BaseDFName* baseName, Vertex* use){
     const auto df = scalarDFDeclaration(baseName);
     const auto name = baseName->getName();
     const auto used = createDFRef(df, name, name, createCallstackFromVertex(use));
-    createReport("SEM3.1", createJson({{"used", used}, {"initialized", createArray({})}}));
+    createReport("SEM3.1W", createJson({{"used", used}, {"initialized", createArray({})}}));
 }
 
 static void createSEM3_2(const std::vector<Vertex*>& cycle) {
