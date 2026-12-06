@@ -112,10 +112,10 @@ class OutputAsserts:
 
         if self.empty is not None:
             if self.empty and not is_empty:
-                return Error(f'Expected {self.stream} to be empty\n{self.stream}:\n{out}')
+                return Error(f'Expected {self.stream} to be empty')
 
             if not self.empty and is_empty:
-                return Error(f'Expected {self.stream} to be not empty\n{self.stream}:\n{out}')
+                return Error(f'Expected {self.stream} to be not empty')
 
         if self.expected is not None:
             expected = self.expected.read_text(encoding='utf-8')
@@ -228,17 +228,17 @@ def run_test(test_name: str, test_dir: Path) -> bool:
     if 'stderr' in save:
         save_output(process.stderr, test_dir, STDERR_FILE_NAME)
 
-    if error := stdout_assert.check(process):
-        if 'stdout' not in save:
-            save_output(process.stdout, test_dir, STDOUT_FILE_NAME)
-
-        return fail(error.with_note(f'See "{test_dir / STDOUT_FILE_NAME}"'))
-
     if error := stderr_assert.check(process):
         if 'stderr' not in save:
             save_output(process.stderr, test_dir, STDERR_FILE_NAME)
 
         return fail(error.with_note(f'See "{test_dir / STDERR_FILE_NAME}"'))
+
+    if error := stdout_assert.check(process):
+        if 'stdout' not in save:
+            save_output(process.stdout, test_dir, STDOUT_FILE_NAME)
+
+        return fail(error.with_note(f'See "{test_dir / STDOUT_FILE_NAME}"'))
 
     return success()
 
