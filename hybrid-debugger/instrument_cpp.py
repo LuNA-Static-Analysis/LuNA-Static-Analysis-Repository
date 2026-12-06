@@ -2,18 +2,19 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import pprint
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, TypeAlias
+from typing import Final
 
 from clang import cindex
 
 import error_codes
-from file_paths import C_HASH_HEADER_PATH, C_ASSERT_HEADER_PATH
 from adapt_function_names import HASH_NAME_C, ASSERT_NAME_C
+from file_paths import C_HASH_HEADER_PATH, C_ASSERT_HEADER_PATH
 from internal_formatting import format_call_stack_item
 
 cindex.Config.set_library_file('/usr/lib/llvm-18/lib/libclang.so')  # adjust path
@@ -160,13 +161,13 @@ def find_pragmas_before_line(lines: list[str], line_number: int) -> list[Pragma]
 @dataclass(frozen=True)
 class FunctionArgument:
     name: str
-    type: str
+    declared_type: str
 
     @staticmethod
     def from_cursor(cursor: cindex.Cursor) -> FunctionArgument:
         return FunctionArgument(
             name=cursor.spelling,
-            type=get_declared_type(cursor)
+            declared_type=get_declared_type(cursor)
         )
 
 
@@ -210,12 +211,12 @@ def input_output_args(function: Function) -> tuple[dict[str, FunctionArgument], 
     input_args: dict[str, FunctionArgument] = {
         arg.name: arg
         for arg in function.arguments
-        if arg.type == ARGUMENT_TYPE_INPUT_DF
+        if arg.declared_type == ARGUMENT_TYPE_INPUT_DF
     }
     output_args: dict[str, FunctionArgument] = {
         arg.name: arg
         for arg in function.arguments
-        if arg.type == ARGUMENT_TYPE_OUTPUT_DF
+        if arg.declared_type == ARGUMENT_TYPE_OUTPUT_DF
     }
     return input_args, output_args
 
@@ -235,7 +236,7 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
                 if sum(1 for arg in function.arguments if arg.name == argument_name) > 1:
                     raise InvalidPragmaSyntax()
             case PragmaSerializedSize(type_name):
-                if len(function.arguments) == 1 and function.arguments[0].type == type_name:
+                if len(function.arguments) == 1 and function.arguments[0].declared_type == type_name:
                     continue
 
                 raise InvalidSignature(function_name=function.name, expected_signature=f'({type_name})')
@@ -243,7 +244,7 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
                 if len(function.arguments) == 2:
                     arg1, arg2 = function.arguments
 
-                    if arg1.type == type_name and arg2.type == 'void *':
+                    if arg1.declared_type == type_name and arg2.declared_type == 'void *':
                         continue
 
                 raise InvalidSignature(function_name=function.name, expected_signature=f'({type_name}, void *)')
@@ -251,7 +252,7 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
                 if len(function.arguments) == 2:
                     arg1, arg2 = function.arguments
 
-                    if arg1.type == f'{type_name} &' and arg2.type == 'const void *':
+                    if arg1.declared_type == f'{type_name} &' and arg2.declared_type == 'const void *':
                         continue
 
                 raise InvalidSignature(function_name=function.name, expected_signature=f'({type_name} &, const void *)')
@@ -262,7 +263,7 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
 
 
 def generate_signature_cpp(function: Function) -> str:
-    return f'{function.return_type} {function.name}({", ".join([f"{argument.type} {argument.name}" for argument in function.arguments])}'')'
+    return f'{function.return_type} {function.name}({", ".join([f"{argument.declared_type} {argument.name}" for argument in function.arguments])}'')'
 
 
 def generate_forward_declaration_cpp(function: Function) -> str:
@@ -483,23 +484,31 @@ def get_source_indentation(source: str, location: cindex.SourceLocation) -> int:
     return indent
 
 
-def get_pragma(pragmas: list[Pragma], predicate: Callable[[Pragma], bool]) -> Pragma | None:
+def find_pragma(pragmas: list[Pragma], predicate: Callable[[Pragma], bool]) -> Pragma | None:
     return next((pragma for pragma in pragmas if predicate(pragma)), None)
 
 
-def get_function_with_pragma(
+def find_function_with_pragma(
         functions: list[Function],
         pragmas: dict[Function, list[Pragma]],
         predicate: Callable[[Pragma], bool]
 ) -> Function | None:
     for function in functions:
-        if get_pragma(pragmas[function], predicate):
+        if find_pragma(pragmas[function], predicate):
             return function
 
     return None
 
 
-def get_user_type(pragmas: list[Pragma], argument_name: str) -> str | None:
+def find_function_by_name(functions: list[Function], name: str) -> Function:
+    for function in functions:
+        if function.name == name:
+            return function
+
+    raise ValueError(f'Function {name} does not exist')
+
+
+def find_argument_user_type(pragmas: list[Pragma], argument_name: str) -> str | None:
     for pragma in pragmas:
         match pragma:
             case PragmaUserType(some_argument_name, type_name):
@@ -513,74 +522,131 @@ def get_user_type(pragmas: list[Pragma], argument_name: str) -> str | None:
     return None
 
 
-def find_function_by_name(functions: list[Function], name: str) -> Function:
-    for function in functions:
-        if function.name == name:
-            return function
+def find_user_types(pragmas: dict[Function, list[Pragma]], functions: list[Function]) -> dict[str, dict[str, str]]:
+    return {
+        function.name: {
+            argument.name: user_type
+            for argument in function.arguments
+            if (user_type := find_argument_user_type(pragmas[function], argument.name)) is not None
+        }
+        for function in functions
+    }
 
-    raise ValueError(f'Function {name} does not exist')
 
-
-def find_possible_argument_types(
-        function: Function,
-        argument_name: str,
-        functions: list[Function],
-        pragmas: dict[Function, list[Pragma]],
-        data_dependencies: dict[str, dict[str, list[ArgumentDataDependency]]],
+def find_possible_argument_user_types(
+        argument_value_sources: dict[str, dict[str, set[ArgumentValueSource]]],
+        user_types: dict[str, dict[str, str]],
+        function_name: str,
+        input_argument_name: str,
 ) -> set[str]:
-    if function.name not in data_dependencies or argument_name not in data_dependencies[function.name]:
+    if function_name not in argument_value_sources:
         return set()
 
-    types = set()
+    function_argument_sources = argument_value_sources[function_name]
+    if input_argument_name not in function_argument_sources:
+        return set()
 
-    for other_function_name, other_argument_name in data_dependencies[function.name][argument_name]:
-        other_function = find_function_by_name(functions, other_function_name)
-        _, output_args = input_output_args(other_function)
-        other_argument = output_args[other_argument_name]
+    value_sources = function_argument_sources[input_argument_name]
+    possible_types = set()
+    for value_source in value_sources:
+        if value_source.function_name not in user_types:
+            continue
+        function_user_types = user_types[value_source.function_name]
+        if value_source.argument_name not in function_user_types:
+            continue
+        possible_types.add(function_user_types[value_source.argument_name])
 
-        if other_argument_user_type := get_user_type(pragmas[other_function], other_argument.name):
-            types.add(other_argument_user_type)
-
-    return types
+    return possible_types
 
 
 def is_type_check_redundant(
-        function: Function,
-        argument_name: str,
-        functions: list[Function],
-        pragmas: dict[Function, list[Pragma]],
-        data_dependencies: dict[str, dict[str, list[ArgumentDataDependency]]],
+        argument_value_sources: dict[str, dict[str, set[ArgumentValueSource]]],
+        user_types: dict[str, dict[str, str]],
+        function_name: str,
+        input_argument_name: str,
 ) -> bool:
-    possible_types = find_possible_argument_types(function, argument_name, functions, pragmas, data_dependencies)
-    required_type = get_user_type(pragmas[function], argument_name)
+    possible_types = find_possible_argument_user_types(
+        argument_value_sources,
+        user_types,
+        function_name,
+        input_argument_name
+    )
+    required_type = user_types[function_name][input_argument_name]
 
     return required_type is not None and {required_type} == possible_types
 
 
-ArgumentDataDependency: TypeAlias = tuple[str, str]
+# TODO also handle while loops as a value source
+@dataclass(frozen=True)
+class ArgumentValueSource:
+    function_name: str
+    argument_name: str
 
 
-def load_data_dependencies(path: Path, functions: list[Function]) -> dict[str, dict[str, list[ArgumentDataDependency]]]:
-    result: dict[str, dict[str, list[ArgumentDataDependency]]] = {}
+def load_argument_value_sources(
+        path: Path,
+        ja: dict,
+        cpp_functions: list[Function],
+) -> dict[str, dict[str, set[ArgumentValueSource]]]:
+    result: dict[str, dict[str, set[ArgumentValueSource]]] = {}
 
-    for function_name, data_dependencies in json.loads(path.read_text(encoding='utf-8')).items():
-        result[function_name] = {}
+    for cf in json.loads(path.read_text(encoding='utf-8')):
+        luna_code_name = cf['cf'].split('@')[0]
+        cpp_function_name = ja[luna_code_name]['code']
+        cpp_function = find_function_by_name(cpp_functions, cpp_function_name)
 
-        function = find_function_by_name(functions, function_name)
+        # Initialized DFs
+        for cf_arg_index, cf_arg in enumerate(cf['args']):
+            if cf_arg['arg_type'] != 'initialized':
+                continue
 
-        for argument_index_str, argument_data_dependencies in data_dependencies.items():
-            argument_index = int(argument_index_str)
-            argument_name = function.arguments[argument_index].name
+            # Find top-level participant
+            top_level_participant: dict | None = None
+            for participant in cf_arg['participants']:
+                for initialized in participant['initialized']:
+                    if initialized['callstack'] != cf['callstack']:
+                        continue
 
-            result[function_name][argument_name] = []
+                    if initialized['index'] != cf_arg_index:
+                        continue
 
-            for other_function_name, other_argument_index_str in argument_data_dependencies:
-                other_function = find_function_by_name(functions, other_function_name)
+                    if initialized['isInsideIndex']:
+                        continue
 
-                other_argument_index = int(other_argument_index_str)
-                other_argument_name = other_function.arguments[other_argument_index].name
+                    top_level_participant = participant
+                    break
 
-                result[function_name][argument_name].append((other_function_name, other_argument_name))
+            assert top_level_participant is not None
+
+            for used in top_level_participant['used']:
+                if used['isInsideIndex']:
+                    continue
+
+                used_luna_code_name = used['callstack'][0]['name']
+                if used_luna_code_name not in ja:
+                    continue
+
+                used_luna_code = ja[used_luna_code_name]
+                if used_luna_code['type'] != 'extern':
+                    continue
+
+                used_cpp_function_name = used_luna_code['code']
+                used_arg_index = used['index']
+                used_cpp_arg = find_function_by_name(cpp_functions, used_cpp_function_name).arguments[used_arg_index]
+                if used_cpp_arg.declared_type != ARGUMENT_TYPE_INPUT_DF:
+                    continue
+                used_cpp_arg_name = used_cpp_arg.name
+
+                if used_cpp_function_name not in result:
+                    result[used_cpp_function_name] = {}
+
+                if used_cpp_arg_name not in result[used_cpp_function_name]:
+                    result[used_cpp_function_name][used_cpp_arg_name] = set()
+
+                result[used_cpp_function_name][used_cpp_arg_name].add(ArgumentValueSource(
+                    function_name=cpp_function_name,
+                    argument_name=cpp_function.arguments[cf_arg_index].name,
+                ))
 
     return result
 
@@ -588,6 +654,7 @@ def load_data_dependencies(path: Path, functions: list[Function]) -> dict[str, d
 def instrument_cpp(
         cpp_path: Path,
         output_dir: Path,
+        ja_path: Path,
         data_dependencies_file_path: Path,
 ) -> None:
     index = cindex.Index.create()
@@ -605,10 +672,25 @@ def instrument_cpp(
            and function.body is not None
     ]
 
+    pragmas: dict[Function, list[Pragma]] = {
+        function: parse_function_pragmas(source_lines, function)
+        for function in functions
+    }
+
     if data_dependencies_file_path is not None and data_dependencies_file_path.exists():
-        data_dependencies = load_data_dependencies(data_dependencies_file_path, functions)
+        print(f'Using data dependency info from "{data_dependencies_file_path}"')
+        # TODO when value sources are known, do not generate type assignments for types that are never checked
+        argument_value_sources = load_argument_value_sources(
+            data_dependencies_file_path,
+            ja=json.loads(ja_path.read_text(encoding='utf-8')),
+            cpp_functions=functions
+        )
+        pprint.pprint(argument_value_sources)
     else:
-        data_dependencies = {}
+        argument_value_sources = {}
+
+    # TODO perform type checks statically and report errors without inserting checks when possible
+    user_types = find_user_types(pragmas, functions)
 
     edits = [
         Edit(position=0, text=f'#include <cstdint>\n'),
@@ -624,11 +706,6 @@ def instrument_cpp(
     immutability_checks_count = 0
     hash_initializations_count = 0
     deserialization_checks_count = 0
-
-    pragmas: dict[Function, list[Pragma]] = {
-        function: parse_function_pragmas(source_lines, function)
-        for function in functions
-    }
 
     for function in functions:
         closing_bracket_indent = get_source_indentation(source, function.body.extent.end)
@@ -672,13 +749,7 @@ def instrument_cpp(
                 # User type assertions
                 case PragmaUserType(argument_name, type_name):
                     if argument_name in input_args:
-                        if is_type_check_redundant(
-                                function,
-                                argument_name=argument_name,
-                                functions=functions,
-                                pragmas=pragmas,
-                                data_dependencies=data_dependencies,
-                        ):
+                        if is_type_check_redundant(argument_value_sources, user_types, function.name, argument_name):
                             redundant_type_checks_count += 1
                             continue
 
@@ -697,14 +768,14 @@ def instrument_cpp(
 
                 # Serialization assertions
                 case PragmaSerialize(type_name):
-                    serialized_size_function = get_function_with_pragma(
+                    serialized_size_function = find_function_with_pragma(
                         functions, pragmas,
                         lambda p: isinstance(p, PragmaSerializedSize) and p.type_name == type_name
                     )
                     if not serialized_size_function:
                         raise MissingPragmaForType(pragma_name=PragmaName.SERIALIZED_SIZE, type_name=type_name)
 
-                    deserialize_function = get_function_with_pragma(
+                    deserialize_function = find_function_with_pragma(
                         functions, pragmas,
                         lambda p: isinstance(p, PragmaDeserialize) and p.type_name == type_name
                     )
@@ -721,7 +792,7 @@ def instrument_cpp(
                             line=line,
                             function=function.name,
                             serialized_argument_name=function.arguments[0].name,
-                            serialized_argument_type=function.arguments[0].type,
+                            serialized_argument_type=function.arguments[0].declared_type,
                             buffer_argument_name=function.arguments[1].name,
                             serialized_size_function_name=serialized_size_function.name,
                             serialize_function_name=serialize_function_nonrec_name,
