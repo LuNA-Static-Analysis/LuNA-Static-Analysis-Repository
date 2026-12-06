@@ -34,7 +34,7 @@ export const EmptyLtl = (promelaDfs: readonly TPromelaDf[]) =>
 
 export const getEmptyLtlCode = () => '';
 export const getSem2_1Code = () => 'SEM2.1';
-export const getSem3_1Code = () => 'SEM3.1';
+export const getSem3_1Code = () => 'SEM3.1W';
 export const getSem3_2Code = () => 'SEM3.2';
 export const getSem3_6Code = () => 'SEM3.6';
 export const getSem4Code = () => 'SEM4';
