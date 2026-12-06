@@ -1,0 +1,17 @@
+import c_set_int(name, int) as set_int;
+import c_mul_f4x4_f4(value, value, name) as mat_vec_mul;
+import c_print_f4(value) as print_vec;
+import c_init_f4(name, real, real, real, real) as init_vec;
+import c_fill_f4x4(name, real) as fill_mat;
+
+sub main() {
+    df x, mat, vec, result;
+
+    set_int(x, 1);
+
+    init_vec(mat, 1.5, 1.5, 1.5, 1.5);
+    init_vec(vec[x], 1, 2, 3, 4);
+    mat_vec_mul(mat, vec[x], result);
+    print_vec(vec[x]);
+    print_vec(result);
+}

@@ -1,0 +1,21 @@
+{
+  "arrange": [],
+  "act": {
+    "command": "adapt --run hybrid --run degsa --verbose main.fa",
+    "can_fail": false
+  },
+  "assert": {
+    "stdout": {
+      "match_lines": [
+        "wc:Found 1 error",
+        "wc:1*type checks*2 redundant checks",
+        "wc:error*Expected*user type matrix*got*vector",
+        "wc:File*ucodes.cpp*line 34*c_mul_f4x4_f4"
+      ]
+    },
+    "stderr": {
+      "empty": true
+    },
+    "save": ["stderr", "stdout"]
+  }
+}
