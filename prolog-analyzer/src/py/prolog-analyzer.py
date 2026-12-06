@@ -168,7 +168,7 @@ def main(
         print(f'\rResults have been written to {errors_file}')
     except subprocess.CalledProcessError as e:
         print(
-            f'ERROR: {" ".join(map(str, e.cmd))} '
+            f'ERROR: Command "{" ".join(map(str, e.cmd))}" '
             f'failed with exit code {e.returncode}:\n'
             f'{e.stderr.decode("utf-8")}',
             file=sys.stderr

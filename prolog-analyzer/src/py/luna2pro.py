@@ -1,4 +1,5 @@
 import json
+import sys
 from enum import Enum
 from itertools import chain, count
 from pathlib import Path
@@ -405,9 +406,17 @@ def main(
         ti = TextInfo(json.load(text_info_file))
 
     o.parent.mkdir(parents=True, exist_ok=True)
-    with o.open(mode='wt') as f:
-        for fact in ja2pro(program, ti):
-            print(fact, file=f)
+
+    try:
+        with o.open(mode='wt') as f:
+            for fact in ja2pro(program, ti):
+                print(fact, file=f)
+    except UnsupportedExpressionError as e:
+        print(
+            f'ERROR: prolog-analyzer does not know how to handle an expression of type {e.expr_type} at position {e.pos}',
+            file=sys.stderr
+        )
+        sys.exit(1)
 
 
 if __name__ == '__main__':
