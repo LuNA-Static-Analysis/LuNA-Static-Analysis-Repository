@@ -1,16 +1,12 @@
 import json
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Final
 
 import error_codes
 from adapt_function_names import ASSERT_NAME_C, ASSERT_NAME_LUNA
-from file_paths import HYBRID_DEBUGGER_HOME
 from internal_formatting import format_call_stack, format_call_stack_item
-from path_utility import resolve_relative_to
 
 
 class TextInfo:
@@ -609,35 +605,10 @@ def generate_init_condition_assertions(ja: dict, ti: TextInfo) -> tuple[int, dic
 
 
 def instrument_luna(
-        fa_path: Path,
-        fa_args: list[str],
-        build_dir: Path,
-        output_dir: Path,
+        ja_path: Path,
+        ti_path: Path,
         found_errors_path: Path | None = None,
 ) -> None:
-    luna_ja_only_path = resolve_relative_to(Path('luna_ja_only', 'luna'), root=HYBRID_DEBUGGER_HOME).resolve()
-
-    project_path = fa_path.parent
-
-    try:
-        subprocess.run(
-            args=[
-                'python3',
-                str(luna_ja_only_path),
-                '-q',
-                '--compile-only',
-                f'--build-dir={str(build_dir)}',
-                fa_path,
-                *fa_args
-            ],
-            # cwd=project_path.resolve(),
-            capture_output=True,
-            check=True
-        )
-    except subprocess.CalledProcessError as e:
-        print(e.stderr.decode(), file=sys.stderr)
-        sys.exit(1)
-
     found_errors = None
     if found_errors_path is not None:
         print(f'Attempting to use "{found_errors_path}" to only generate necessary checks')
@@ -646,10 +617,10 @@ def instrument_luna(
         except FileNotFoundError:
             print(f'Could not find "{found_errors_path}"')
 
-    text_info = TextInfo(json.loads(build_dir.joinpath('preprocessed.fa.ti').read_text(encoding='utf-8')))
+    text_info = TextInfo(json.loads(ti_path.read_text(encoding='utf-8')))
 
     loop_assertions_count, ja_with_assertions = generate_loop_assertions(
-        ja=json.loads(build_dir.joinpath('program_foreign.ja').read_text(encoding='utf-8')),
+        ja=json.loads(ja_path.read_text(encoding='utf-8')),
         ti=text_info,
         found_errors=found_errors,
     )
@@ -662,11 +633,7 @@ def instrument_luna(
     print(f'    {loop_assertions_count} loop bounds assertions')
     print(f'    {condition_assertions_count} init condition assertions')
 
-    dst_ja_path = build_dir / 'program_foreign.ja'
-    dst_ja_path.rename(build_dir.joinpath('program_foreign.bak.ja'))
+    dst_ja_path = ja_path
+    dst_ja_path.rename(ja_path.with_suffix(f'.bak{ja_path.suffix}'))
     dst_ja_path.write_text(json.dumps(ja_with_assertions, indent=2), encoding='utf-8')
     print(f'Instrumented code written to "{dst_ja_path}"')
-
-    fa_paths = [it.resolve() for it in project_path.iterdir() if it.suffix == '.fa']
-    for path in fa_paths:
-        shutil.copyfile(src=path, dst=output_dir / path.name)

@@ -107,7 +107,8 @@ def main(
         no_cleanup: bool,
         errors_file: Path | None,
 ) -> None:
-    luna_after_ja_path = resolve_relative_to(Path('luna_after_ja', 'luna'), HYBRID_DEBUGGER_HOME).resolve()
+    luna_ja_only_path = resolve_relative_to(Path('luna_ja_only', 'luna'), root=HYBRID_DEBUGGER_HOME).resolve()
+    luna_after_ja_path = resolve_relative_to(Path('luna_after_ja', 'luna'), root=HYBRID_DEBUGGER_HOME).resolve()
 
     project_path = fa_path.parent
 
@@ -123,6 +124,8 @@ def main(
     output_dir.mkdir(parents=True, exist_ok=False)
 
     build_dir = output_dir / 'build'
+    ja_path = build_dir / 'program_foreign.ja'
+    ti_path = build_dir / 'preprocessed.fa.ti'
 
     print(f'Copying required files:')
     for path in REQUIRED_C_FILE_PATHS:
@@ -147,21 +150,40 @@ def main(
 
         shutil.copyfile(path, dst)
 
+    print('Compiling LuNA to JSON Algorithm')
+    try:
+        subprocess.run(
+            args=[
+                'python3',
+                str(luna_ja_only_path),
+                '-q',
+                '--compile-only',
+                f'--build-dir={str(build_dir)}',
+                fa_path,
+                *fa_args
+            ],
+            # cwd=project_path.resolve(),
+            capture_output=True,
+            check=True
+        )
+    except subprocess.CalledProcessError as e:
+        print(e.stderr.decode(), file=sys.stderr)
+        sys.exit(1)
+
     cpp_paths = [it for it in project_path.iterdir() if it.suffix in ['.C', '.cpp', '.cc']]
     for cpp_path in cpp_paths:
-        print(f'Instrumenting "{cpp_path}"...')
+        print(f'Instrumenting "{cpp_path}"')
         instrument_cpp(
             cpp_path=cpp_path,
             output_dir=output_dir,
+            ja_path=ja_path,
             data_dependencies_file_path=ddg,
         )
 
-    print(f'Instrumenting LuNA code in "{project_path}"...')
+    print(f'Instrumenting LuNA code in "{project_path}"')
     instrument_luna(
-        fa_path=fa_path,
-        fa_args=fa_args,
-        build_dir=build_dir,
-        output_dir=output_dir,
+        ja_path=ja_path,
+        ti_path=ti_path,
         found_errors_path=found_errors,
     )
 
