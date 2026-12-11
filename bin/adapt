@@ -5,6 +5,8 @@ if [[ -z "${ADAPT_HOME}" ]]; then
   ADAPT_HOME="$SCRIPT_DIR"/..
 fi
 
+export ADAPT_HOME
+
 if [[ -z "${VIRTUAL_ENV}" ]] && [[ -f "${ADAPT_HOME}/.venv/bin/activate" ]]; then
   source "${ADAPT_HOME}/.venv/bin/activate"
 fi

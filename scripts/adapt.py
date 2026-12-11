@@ -10,7 +10,7 @@ import click
 if adapt_home_str := os.getenv('ADAPT_HOME'):
     ADAPT_HOME = Path(adapt_home_str)
 else:
-    ADAPT_HOME = Path(__file__).parent.resolve()
+    ADAPT_HOME = Path(__file__).parent.parent.resolve()
 
 
 def collect_cpp_files(paths: List[Path]) -> List[Path]:
