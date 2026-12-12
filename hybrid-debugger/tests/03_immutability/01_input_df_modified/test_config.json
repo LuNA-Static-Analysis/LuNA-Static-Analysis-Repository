@@ -1,0 +1,20 @@
+{
+  "arrange": [],
+  "act": {
+    "command": "adapt --run hybrid main.fa",
+    "can_fail": false
+  },
+  "assert": {
+    "stdout": {
+      "match_lines": [
+        "wc:Found 1 error",
+        "wc:Input*xx*changed",
+        "wc:File*evil_ucodes.cpp*line*43*c_axpy_f4"
+      ]
+    },
+    "stderr": {
+      "empty": true
+    },
+    "save": ["stderr", "stdout"]
+  }
+}
