@@ -28,12 +28,13 @@ void f4_serialize(f4 x, void *buf) {
     *d_buf++ = x.v4;
 }
 
-void f4_deserialize(f4 &x, const void *buf) {
+#pragma adapt deserialize(f4)
+void f4_deserialize(f4 *x, const void *buf) {
     auto d_buf = (double *) buf;
-    x.v1 = *d_buf++;
-    x.v2 = *d_buf++;
-    x.v3 = *d_buf++;
-    x.v3 = *d_buf++;
+    x->v1 = *d_buf++;
+    x->v2 = *d_buf++;
+    x->v3 = *d_buf++;
+    x->v3 = *d_buf++;
 }
 
 extern "C" {
