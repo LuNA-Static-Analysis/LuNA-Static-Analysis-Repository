@@ -1,0 +1,15 @@
+{
+  "arrange": [],
+  "act": {
+    "command": "adapt --run hybrid main.fa",
+    "can_fail": false
+  },
+  "assert": {
+    "stderr": {
+      "match_lines": [
+        "wc:ERROR*f4_serialized_size*must have signature*f4_serialized_size(f4)"
+      ]
+    },
+    "save": ["stderr", "stdout"]
+  }
+}
