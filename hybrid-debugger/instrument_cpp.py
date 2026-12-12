@@ -4,6 +4,7 @@ import dataclasses
 import json
 import pprint
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -65,7 +66,11 @@ class PragmaDeserialize(Pragma):
     type_name: str
 
 
-class UnknownPragma(Exception):
+class UserPragmaError(Exception):
+    pass
+
+
+class UnknownPragma(UserPragmaError):
     def __init__(self, pragma_type: str) -> None:
         self.pragma_type = pragma_type
 
@@ -73,12 +78,12 @@ class UnknownPragma(Exception):
         return f'Unknown pragma: "{self.pragma_type}"'
 
 
-class InvalidPragmaSyntax(Exception):
+class InvalidPragmaSyntax(UserPragmaError):
     def __str__(self) -> str:
         return f'Invalid pragma syntax'
 
 
-class InvalidUserTypePragmaArgumentName(Exception):
+class InvalidUserTypePragmaArgumentName(UserPragmaError):
     def __init__(self, argument_name: str, function_name: str) -> None:
         self.argument_name = argument_name
         self.function_name = function_name
@@ -87,7 +92,7 @@ class InvalidUserTypePragmaArgumentName(Exception):
         return f'Function "{self.function_name}" has no argument named "{self.argument_name}"'
 
 
-class UserTypeRedefinition(Exception):
+class UserTypeRedefinition(UserPragmaError):
     def __init__(self, argument_name: str, function_name: str) -> None:
         self.argument_name = argument_name
         self.function_name = function_name
@@ -96,7 +101,7 @@ class UserTypeRedefinition(Exception):
         return f'Function "{self.function_name}" cannot have multiple user types declared for argument "{self.argument_name}"'
 
 
-class InvalidSignature(Exception):
+class InvalidSignature(UserPragmaError):
     def __init__(self, function_name: str, expected_signature: str) -> None:
         self.function_name = function_name
         self.expected_signature = expected_signature
@@ -105,7 +110,7 @@ class InvalidSignature(Exception):
         return f'Function "{self.function_name}" must have signature {self.expected_signature}'
 
 
-class MissingPragmaForType(Exception):
+class MissingPragmaForType(UserPragmaError):
     def __init__(self, pragma_name: str, type_name: str) -> None:
         self.pragma_name = pragma_name
         self.type_name = type_name
@@ -239,7 +244,10 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
                 if len(function.arguments) == 1 and function.arguments[0].declared_type == type_name:
                     continue
 
-                raise InvalidSignature(function_name=function.name, expected_signature=f'({type_name})')
+                raise InvalidSignature(
+                    function_name=function.name,
+                    expected_signature=f'{function.name}({type_name})'
+                )
             case PragmaSerialize(type_name):
                 if len(function.arguments) == 2:
                     arg1, arg2 = function.arguments
@@ -247,7 +255,10 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
                     if arg1.declared_type == type_name and arg2.declared_type == 'void *':
                         continue
 
-                raise InvalidSignature(function_name=function.name, expected_signature=f'({type_name}, void *)')
+                raise InvalidSignature(
+                    function_name=function.name,
+                    expected_signature=f'{function.name}({type_name}, void *)'
+                )
             case PragmaDeserialize(type_name):
                 if len(function.arguments) == 2:
                     arg1, arg2 = function.arguments
@@ -255,7 +266,10 @@ def parse_function_pragmas(source_lines: list[str], function: Function) -> list[
                     if arg1.declared_type == f'{type_name} &' and arg2.declared_type == 'const void *':
                         continue
 
-                raise InvalidSignature(function_name=function.name, expected_signature=f'({type_name} &, const void *)')
+                raise InvalidSignature(
+                    function_name=function.name,
+                    expected_signature=f'{function.name}({type_name} &, const void *)'
+                )
             case _:
                 pass
 
@@ -736,7 +750,8 @@ def instrument_cpp(
         hash_initializations_count += len(hash_initializations)
 
         if hash_initializations:
-            edits.append(Edit.from_lines(position=body_start + 1, lines=hash_initializations, indent=generated_indent))
+            edits.append(
+                Edit.from_lines(position=body_start + 1, lines=hash_initializations, indent=generated_indent))
         if hash_checks:
             edits.append(Edit.from_lines(position=body_end - 1, lines=hash_checks, indent=generated_indent))
 
@@ -749,7 +764,8 @@ def instrument_cpp(
                 # User type assertions
                 case PragmaUserType(argument_name, type_name):
                     if argument_name in input_args:
-                        if is_type_check_redundant(argument_value_sources, user_types, function.name, argument_name):
+                        if is_type_check_redundant(argument_value_sources, user_types, function.name,
+                                                   argument_name):
                             redundant_type_checks_count += 1
                             continue
 

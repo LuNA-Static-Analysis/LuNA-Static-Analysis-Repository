@@ -7,7 +7,7 @@ from typing import Final
 import click
 
 from file_paths import HYBRID_DEBUGGER_HOME, FORMAT_ERRORS_PATH, REQUIRED_C_FILE_PATHS
-from instrument_cpp import instrument_cpp
+from instrument_cpp import instrument_cpp, UserPragmaError
 from instrument_luna import instrument_luna
 from path_utility import resolve_relative_to
 
@@ -116,7 +116,7 @@ def main(
         output_dir = project_path / '.hybrid-debugger'
 
     if project_path.resolve() == output_dir.resolve():
-        print(f'ERROR: Output directory "{output_dir}" is the same as project directory.')
+        print(f'ERROR: Output directory "{output_dir}" is the same as project directory.', file=sys.stderr)
         sys.exit(1)
 
     if output_dir.exists():
@@ -173,12 +173,17 @@ def main(
     cpp_paths = [it for it in project_path.iterdir() if it.suffix in ['.C', '.cpp', '.cc']]
     for cpp_path in cpp_paths:
         print(f'Instrumenting "{cpp_path}"')
-        instrument_cpp(
-            cpp_path=cpp_path,
-            output_dir=output_dir,
-            ja_path=ja_path,
-            data_dependencies_file_path=ddg,
-        )
+
+        try:
+            instrument_cpp(
+                cpp_path=cpp_path,
+                output_dir=output_dir,
+                ja_path=ja_path,
+                data_dependencies_file_path=ddg,
+            )
+        except UserPragmaError as e:
+            print(f'ERROR: File "{cpp_path}": {e}', file=sys.stderr)
+            sys.exit(1)
 
     print(f'Instrumenting LuNA code in "{project_path}"')
     instrument_luna(
