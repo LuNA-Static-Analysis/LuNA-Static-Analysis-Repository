@@ -1,0 +1,22 @@
+{
+  "arrange": [],
+  "act": {
+    "command": "adapt --run hybrid main.fa",
+    "can_fail": false
+  },
+  "assert": {
+    "stdout": {
+      "match_lines": [
+        "wc:Found 1 error",
+        "wc:error[SEM3.1E]*y[3]*not initialized",
+        "wc:File*main.fa*line*25*print",
+        "wc:File*main.fa*line*22*set_int",
+        "wc:when*p*&&*q*is true"
+      ]
+    },
+    "stderr": {
+      "empty": true
+    },
+    "save": ["stderr", "stdout"]
+  }
+}
