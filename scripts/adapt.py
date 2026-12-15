@@ -186,6 +186,9 @@ def main(
             try:
                 print(f'\rRunning BiLangIR                 \r', end='')
                 ll_files = []
+
+                LUNA_HOME = os.getenv('LUNA_HOME')
+                include_LUNA_HOME = ('-I' + LUNA_HOME + '/include') if LUNA_HOME else ''
                 
                 for cpp_file in cpp_files:
                     cpp_ll_file = bilangir_dir / f'{cpp_file.stem}.ll'
@@ -195,6 +198,7 @@ def main(
                             '-S',
                             '-emit-llvm',
                             '-g',
+                            include_LUNA_HOME,
                             cpp_file.resolve(),
                             '-o', 
                             cpp_ll_file
